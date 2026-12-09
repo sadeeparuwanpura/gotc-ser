@@ -19,7 +19,6 @@ export const createThreadBodySchema = z.object({
   brand: requiredString(BRAND_REQUIRED),
   ticket: ticketSchema,
   composition: requiredString(COMPOSITION_REQUIRED),
-  colour: z.string().trim().min(1).default('White'),
   coneYieldM: coneYieldSchema,
   unitPrice: z.coerce.number().min(0).optional()
 });
@@ -29,7 +28,6 @@ export const updateThreadBodySchema = z
     brand: requiredString(BRAND_REQUIRED).optional(),
     ticket: ticketSchema.optional(),
     composition: requiredString(COMPOSITION_REQUIRED).optional(),
-    colour: z.string().trim().min(1).optional(),
     coneYieldM: coneYieldSchema.optional(),
     unitPrice: z.coerce.number().min(0).optional(),
     active: z.boolean().optional()

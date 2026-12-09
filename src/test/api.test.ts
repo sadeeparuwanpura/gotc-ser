@@ -784,7 +784,11 @@ describe('phase 7 — cone orders', () => {
     expect(order.createdByName).toBe('K. Aluthge');
     expect(order.lines).toHaveLength(calculation.threadCount);
     expect(order.rows).toHaveLength(12);
-    expect(order.rows[0]?.cells).toEqual(['LOOPER - 2 - 120 SURFILOR', 'NEEDLE - 2 - 160 GRAMAX']);
+    // New orders carry the colour code on every cell (R4) — every seeded operation is WHITE.
+    expect(order.rows[0]?.cells).toEqual([
+      'LOOPER - 2 - 120 SURFILOR - WHITE',
+      'NEEDLE - 2 - 160 GRAMAX - WHITE'
+    ]);
     expect(order.maxCells).toBe(2);
   });
 
@@ -950,5 +954,322 @@ describe('phase 8 — garment approval', () => {
       .post(`/api/garments/${styleId['STY-4502']}/status`)
       .send({ status: 'Approved' })
       .expect(403);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 9 — CR-GOTC-01: colour in the style (R4), two threads per position (R1),
+// machine setup (R5). A dedicated garment, so none of this touches the shared seed state.
+// ---------------------------------------------------------------------------
+
+describe('phase 9 — CR-GOTC-01', () => {
+  let garmentId: string;
+  let overlockId: string;
+  let needlePositionId: string;
+  let upperLooperPositionId: string;
+  let lowerLooperPositionId: string;
+  let lockStitchId: string;
+  let gramaxId: string;
+  let surfilorId: string;
+
+  beforeAll(async () => {
+    const fabrics = body<FabricListResponse>(await admin.get('/api/fabrics').expect(200)).items;
+    const jersey = fabrics.find((fabric) => fabric.name === 'Single Jersey 30s');
+    if (!jersey) throw new Error('Fixture is missing the seeded Single Jersey 30s fabric.');
+
+    const garment = body<GarmentDTO>(
+      await admin
+        .post('/api/garments')
+        .send({
+          name: 'CR-GOTC-01 fixture',
+          styleNumber: 'STY-9100',
+          buyer: 'Nordwear',
+          orderQuantity: 1000,
+          fabrics: [{ fabricId: jersey.id, parts: ['Body'] }]
+        })
+        .expect(201)
+    );
+    garmentId = garment.id;
+
+    const machineTypes = body<MachineTypeListResponse>(await admin.get('/api/machine-types').expect(200)).items;
+    const overlock = machineTypes.find((machineType) => machineType.code === 'OL-4');
+    const lockStitch = machineTypes.find((machineType) => machineType.code === 'LS-1');
+    if (!overlock || !lockStitch) throw new Error('Fixture is missing the seeded OL-4 / LS-1 machine types.');
+    overlockId = overlock.id;
+    lockStitchId = lockStitch.id;
+
+    const needle = overlock.positions.find((position) => position.position === 'NEEDLE');
+    const upperLooper = overlock.positions.find((position) => position.position === 'UPPER_LOOPER');
+    const lowerLooper = overlock.positions.find((position) => position.position === 'LOWER_LOOPER');
+    if (!needle || !upperLooper || !lowerLooper) throw new Error('OL-4 is missing a position.');
+    needlePositionId = needle.id;
+    upperLooperPositionId = upperLooper.id;
+    lowerLooperPositionId = lowerLooper.id;
+
+    const threads = body<ThreadListResponse>(await admin.get('/api/threads').expect(200)).items;
+    const gramax = threads.find((thread) => thread.brand === 'Gramax');
+    const surfilor = threads.find((thread) => thread.brand === 'Surfilor');
+    if (!gramax || !surfilor) throw new Error('Fixture is missing the seeded Gramax / Surfilor threads.');
+    gramaxId = gramax.id;
+    surfilorId = surfilor.id;
+  });
+
+  it('validates colourCode and machines on PATCH /operations/:id', async () => {
+    const operation = body<OperationDTO>(
+      await admin
+        .post(`/api/garments/${garmentId}/operations`)
+        .send({ name: 'Colour validation', machineTypeId: overlockId, seamLengthCm: 40 })
+        .expect(201)
+    );
+
+    const badColour = await admin
+      .patch(`/api/operations/${operation.id}`)
+      .send({ colourCode: 'Red!' })
+      .expect(422);
+    expect(body<ErrorBody>(badColour).error.message).toBe(
+      'Colour must be letters, numbers, spaces or hyphens, up to 20 characters.'
+    );
+
+    const badMachines = await admin
+      .patch(`/api/operations/${operation.id}`)
+      .send({ machines: 0 })
+      .expect(422);
+    expect(body<ErrorBody>(badMachines).error.message).toBe(
+      'Machines must be a whole number between 1 and 50.'
+    );
+
+    const updated = body<OperationDTO>(
+      await admin
+        .patch(`/api/operations/${operation.id}`)
+        .send({ colourCode: 'c9573', machines: 3 })
+        .expect(200)
+    );
+    // Trimmed and UPPERCASE on the way in.
+    expect(updated.colourCode).toBe('C9573');
+    expect(updated.machines).toBe(3);
+  });
+
+  it('sets threadsPerPosition and a colour override via PATCH /operations/:id/threads, and refuses two threads on a bobbin', async () => {
+    const operation = body<OperationDTO>(
+      await admin
+        .post(`/api/garments/${garmentId}/operations`)
+        .send({ name: 'Threads panel', machineTypeId: overlockId, seamLengthCm: 40 })
+        .expect(201)
+    );
+    await admin.patch(`/api/operations/${operation.id}`).send({ colourCode: 'WHITE' }).expect(200);
+
+    const withThread = body<OperationDTO>(
+      await admin
+        .patch(`/api/operations/${operation.id}/threads`)
+        .send({
+          positionId: upperLooperPositionId,
+          threadId: surfilorId,
+          threadsPerPosition: 2,
+          colour: 'C9573'
+        })
+        .expect(200)
+    );
+    const upperLooper = withThread.positions.find((position) => position.id === upperLooperPositionId);
+    expect(upperLooper?.threadId).toBe(surfilorId);
+    expect(upperLooper?.threadsPerPosition).toBe(2);
+    expect(upperLooper?.colour).toBe('C9573');
+    expect(upperLooper?.colourOverride).toBe('C9573');
+    // count 1 × 2 threads.
+    expect(upperLooper?.mountedCones).toBe(2);
+
+    // BOBBIN always carries one thread — OL-4 has none, so this uses the lock stitch.
+    const lsOperation = body<OperationDTO>(
+      await admin
+        .post(`/api/garments/${garmentId}/operations`)
+        .send({ name: 'Bobbin test', machineTypeId: lockStitchId, seamLengthCm: 10 })
+        .expect(201)
+    );
+    const bobbin = lsOperation.positions.find((position) => position.position === 'BOBBIN');
+    if (!bobbin) throw new Error('LS-1 is missing its BOBBIN position.');
+
+    const refused = await admin
+      .patch(`/api/operations/${lsOperation.id}/threads`)
+      .send({ positionId: bobbin.id, threadsPerPosition: 2 })
+      .expect(422);
+    expect(body<ErrorBody>(refused).error.message).toBe('A bobbin always carries one thread.');
+
+    // Clearing the override falls back to the operation's own colour code.
+    const cleared = body<OperationDTO>(
+      await admin
+        .patch(`/api/operations/${operation.id}/threads`)
+        .send({ positionId: upperLooperPositionId, colour: null })
+        .expect(200)
+    );
+    const clearedUpperLooper = cleared.positions.find((position) => position.id === upperLooperPositionId);
+    expect(clearedUpperLooper?.colour).toBe('WHITE');
+    expect(clearedUpperLooper?.colourOverride).toBeNull();
+  });
+
+  it('refuses a threads PATCH that changes nothing', async () => {
+    const operation = body<OperationDTO>(
+      await admin
+        .post(`/api/garments/${garmentId}/operations`)
+        .send({ name: 'Nothing to update fixture', machineTypeId: overlockId, seamLengthCm: 40 })
+        .expect(201)
+    );
+    const response = await admin
+      .patch(`/api/operations/${operation.id}/threads`)
+      .send({ positionId: needlePositionId })
+      .expect(422);
+    expect(body<ErrorBody>(response).error.message).toBe('Nothing to update.');
+  });
+
+  it('reports completeness per position, not just a single incomplete flag', async () => {
+    const created = body<OperationDTO>(
+      await admin
+        .post(`/api/garments/${garmentId}/operations`)
+        .send({ name: 'Completeness fixture', machineTypeId: overlockId, seamLengthCm: 40 })
+        .expect(201)
+    );
+    // No machine-level default colour yet, and nothing threaded: every position is missing
+    // both its thread and its colour.
+    expect(created.completeness).toEqual({
+      noMachineType: false,
+      positionsWithoutThread: 3,
+      positionsWithoutColour: 3
+    });
+    expect(created.isComplete).toBe(false);
+
+    const withColourCode = body<OperationDTO>(
+      await admin.patch(`/api/operations/${created.id}`).send({ colourCode: 'WHITE' }).expect(200)
+    );
+    // A colour code alone clears the colour gap; the thread gap remains.
+    expect(withColourCode.completeness).toEqual({
+      noMachineType: false,
+      positionsWithoutThread: 3,
+      positionsWithoutColour: 0
+    });
+    expect(withColourCode.isComplete).toBe(false);
+
+    const bare = body<OperationDTO>(
+      await admin
+        .post(`/api/garments/${garmentId}/operations`)
+        .send({ name: 'No machine yet', seamLengthCm: 0 })
+        .expect(201)
+    );
+    expect(bare.completeness).toEqual({
+      noMachineType: true,
+      positionsWithoutThread: 0,
+      positionsWithoutColour: 0
+    });
+  });
+
+  it('clears colour overrides and threads-per-position when the machine type changes', async () => {
+    const created = body<OperationDTO>(
+      await admin
+        .post(`/api/garments/${garmentId}/operations`)
+        .send({ name: 'Machine change fixture', machineTypeId: overlockId, seamLengthCm: 40 })
+        .expect(201)
+    );
+    await admin
+      .patch(`/api/operations/${created.id}`)
+      .send({ colourCode: 'WHITE', machines: 4 })
+      .expect(200);
+    await admin
+      .patch(`/api/operations/${created.id}/threads`)
+      .send({
+        positionId: upperLooperPositionId,
+        threadId: surfilorId,
+        threadsPerPosition: 2,
+        colour: 'C9573'
+      })
+      .expect(200);
+
+    const changed = body<OperationDTO>(
+      await admin.patch(`/api/operations/${created.id}`).send({ machineTypeId: lockStitchId }).expect(200)
+    );
+    expect(changed.positions.every((position) => position.threadId === null)).toBe(true);
+    expect(changed.positions.every((position) => position.colourOverride === null)).toBe(true);
+    expect(changed.positions.every((position) => position.threadsPerPosition === 1)).toBe(true);
+    // colourCode and machines are the operation's own, not the machine's — they survive.
+    expect(changed.colourCode).toBe('WHITE');
+    expect(changed.machines).toBe(4);
+  });
+
+  it('carries machineSetup on the calculation, with the sample room equal to the threading floor', async () => {
+    const calculation = body<CalculationDTO>(
+      await admin.get(`/api/garments/${styleId['STY-4471']}/calculation`).expect(200)
+    );
+    expect(calculation.machineSetup.sampleRoom.mode).toBe('SAMPLE_ROOM');
+    expect(calculation.machineSetup.productionLine.mode).toBe('PRODUCTION_LINE');
+
+    const threadingFloor = calculation.threads.reduce((sum, thread) => sum + thread.threadingCones, 0);
+    expect(calculation.machineSetup.sampleRoom.totalCones).toBe(threadingFloor);
+
+    for (const line of calculation.machineSetup.sampleRoom.lines) {
+      const thread = calculation.threads.find((candidate) => candidate.key === line.key);
+      expect(thread?.threadingCones).toBe(line.cones);
+    }
+  });
+
+  it('creates a cone order whose lines split by colour and whose rows carry the colour code', async () => {
+    const fabrics = body<FabricListResponse>(await admin.get('/api/fabrics').expect(200)).items;
+    const jersey = fabrics.find((fabric) => fabric.name === 'Single Jersey 30s');
+    if (!jersey) throw new Error('Fixture is missing the seeded Single Jersey 30s fabric.');
+
+    const garment = body<GarmentDTO>(
+      await admin
+        .post('/api/garments')
+        .send({
+          name: 'Colour split fixture',
+          styleNumber: 'STY-9101',
+          buyer: 'Nordwear',
+          orderQuantity: 500,
+          fabrics: [{ fabricId: jersey.id, parts: ['Body'] }]
+        })
+        .expect(201)
+    );
+
+    const operation = body<OperationDTO>(
+      await admin
+        .post(`/api/garments/${garment.id}/operations`)
+        .send({ name: 'Join the shoulder', machineTypeId: overlockId, seamLengthCm: 42 })
+        .expect(201)
+    );
+    await admin.patch(`/api/operations/${operation.id}`).send({ colourCode: 'WHITE' }).expect(200);
+    await admin
+      .patch(`/api/operations/${operation.id}/threads`)
+      .send({ positionId: needlePositionId, threadId: gramaxId })
+      .expect(200);
+    // The upper looper runs the same thread as the lower looper, but in a different shade.
+    await admin
+      .patch(`/api/operations/${operation.id}/threads`)
+      .send({ positionId: upperLooperPositionId, threadId: surfilorId, colour: 'C9573' })
+      .expect(200);
+    await admin
+      .patch(`/api/operations/${operation.id}/threads`)
+      .send({ positionId: lowerLooperPositionId, threadId: surfilorId })
+      .expect(200);
+
+    const calculation = body<CalculationDTO>(
+      await admin.get(`/api/garments/${garment.id}/calculation`).expect(200)
+    );
+    expect(calculation.canCreateOrder).toBe(true);
+    expect(
+      calculation.threads.map((thread) => `${thread.brand} ${thread.colour}`).sort()
+    ).toEqual(['Gramax WHITE', 'Surfilor C9573', 'Surfilor WHITE']);
+
+    const order = body<OrderDTO>(
+      await projectManager.post('/api/orders').send({ garmentId: garment.id }).expect(201)
+    );
+    expect(order.lines).toHaveLength(3);
+    const surfilorColours = order.lines
+      .filter((line) => line.brand === 'Surfilor')
+      .map((line) => line.colour)
+      .sort();
+    expect(surfilorColours).toEqual(['C9573', 'WHITE']);
+
+    // New orders carry the colour code on every row (R4) — loopers no longer collapse
+    // because their colours differ.
+    expect(order.rows[0]?.cells).toEqual([
+      'UPPER LOOPER - 1 - 120 SURFILOR - C9573',
+      'LOWER LOOPER - 1 - 120 SURFILOR - WHITE',
+      'NEEDLE - 2 - 160 GRAMAX - WHITE'
+    ]);
   });
 });

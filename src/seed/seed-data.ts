@@ -100,15 +100,16 @@ export interface SeedThread {
   /** Ticket is inverse weight — a higher ticket is a finer thread. */
   ticket: number;
   composition: string;
-  colour: string;
   coneYieldM: number;
   unitPrice: number;
 }
 
+// R4 (CR-GOTC-01) — colour moved off the thread library and onto the operation. Every seeded
+// operation carries `colourCode: 'WHITE'` (seed-runner.ts), matching these threads' old colour.
 export const THREADS: SeedThread[] = [
-  { brand: 'Gramax', ticket: 160, composition: 'Spun polyester', colour: 'White', coneYieldM: 5000, unitPrice: 2.4 },
-  { brand: 'Surfilor', ticket: 120, composition: 'Textured polyester', colour: 'White', coneYieldM: 5000, unitPrice: 2.1 },
-  { brand: 'Epic', ticket: 120, composition: 'Core spun poly/poly', colour: 'White', coneYieldM: 5000, unitPrice: 3.05 }
+  { brand: 'Gramax', ticket: 160, composition: 'Spun polyester', coneYieldM: 5000, unitPrice: 2.4 },
+  { brand: 'Surfilor', ticket: 120, composition: 'Textured polyester', coneYieldM: 5000, unitPrice: 2.1 },
+  { brand: 'Epic', ticket: 120, composition: 'Core spun poly/poly', coneYieldM: 5000, unitPrice: 3.05 }
 ];
 
 export interface SeedFabric {

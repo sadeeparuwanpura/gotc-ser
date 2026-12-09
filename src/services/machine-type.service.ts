@@ -140,9 +140,13 @@ export async function updateMachineType(
   if (body.active !== undefined) machineType.active = body.active;
   if (body.positions !== undefined) {
     // Replacing the position list mints new position ids, so every operation on this
-    // machine loses its thread map — the positions it pointed at no longer exist.
+    // machine loses its thread map, colour overrides and threads-per-position map — all
+    // three are keyed by a position id that no longer exists.
     machineType.set('positions', body.positions);
-    await OperationModel.updateMany({ machineType: machineType._id }, { $set: { threads: {} } });
+    await OperationModel.updateMany(
+      { machineType: machineType._id },
+      { $set: { threads: {}, colourOverrides: {}, threadsPerPosition: {} } }
+    );
   }
 
   await machineType.save();

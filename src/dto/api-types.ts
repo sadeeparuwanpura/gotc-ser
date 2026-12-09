@@ -17,7 +17,7 @@ import type {
   Role,
   RoundingMode
 } from '../constants/domain';
-import type { Calculation } from '../domain/threadCalculation';
+import type { Calculation, OperationCompleteness } from '../domain/threadCalculation';
 
 // --- paging -----------------------------------------------------------------
 
@@ -78,7 +78,6 @@ export interface ThreadDTO {
   /** Inverse weight — a higher ticket is a finer thread. */
   ticket: number;
   composition: string;
-  colour: string;
   coneYieldM: number;
   unitPrice: number;
   active: boolean;
@@ -204,8 +203,16 @@ export type CalculationDTO = Calculation;
 
 export interface OperationPositionDTO extends MachinePositionDTO {
   threadId: string | null;
-  /** Metres this position consumes per garment, at the current seam length. */
+  /** R1 — 1 or 2; BOBBIN is always 1. */
+  threadsPerPosition: 1 | 2;
+  /** Effective colour: the override, else the operation's colour code. `''` when neither is set. */
+  colour: string;
+  /** The position's own colour, or null when it uses the operation's colour code. */
+  colourOverride: string | null;
+  /** Metres this position consumes per garment, at the current seam length — now × threadsPerPosition. */
   metresPerGarment: number;
+  /** count × threadsPerPosition — the cones this position needs mounted. */
+  mountedCones: number;
 }
 
 export interface OperationDTO {
@@ -218,23 +225,57 @@ export interface OperationDTO {
   machineTypeCode: string | null;
   machineTypeColour: string | null;
   seamLengthCm: number;
+  /** R4 — one colour per operation, trimmed + UPPERCASE. `''` = not entered. */
+  colourCode: string;
+  /** R5 — how many machines run this operation, for PRODUCTION_LINE machine setup. */
+  machines: number;
   notes: string;
   isComplete: boolean;
+  /** Why it is not complete, broken out so the client can show the applicable chip(s). */
+  completeness: OperationCompleteness;
   operationMetres: number;
   threadSummary: string;
   /**
-   * The printed THREAD VARIETY cells — `LOOPER - 2 - 120 SURFILOR` — one per position slot.
-   * An unassigned position reads "—", so a sheet using these still prints when incomplete.
+   * The printed THREAD VARIETY cells — `LOOPER - 2 - 120 SURFILOR (2 THREADS) - WHITE` — one
+   * per position slot. An unassigned position reads "—", so a sheet using these still prints
+   * when incomplete.
    */
   threadCells: string[];
   /**
-   * The distinct shade codes this operation pulls — `["C9573", "WHITE"]` — in position order.
-   * The operations table shows them as their own column, because the floor fetches a cone by
-   * its code. Empty until a thread is assigned.
+   * The distinct effective colours this operation pulls — `["C9573", "WHITE"]` — in position
+   * order. The operations table shows them as their own column, because the floor fetches a
+   * cone by colour. Empty until a thread is assigned.
    */
   threadCodes: string[];
   /** The machine type's positions inlined, so the expanded panel needs no extra call. */
   positions: OperationPositionDTO[];
+}
+
+// --- operations import (CR-GOTC-01 R2) ---------------------------------------
+
+/** One cell the importer could not accept. `column` is the template's own header text. */
+export interface ImportProblem {
+  row: number;
+  column: string;
+  message: string;
+}
+
+export interface ImportSummary {
+  rows: number;
+  complete: number;
+  incomplete: number;
+}
+
+/**
+ * The body of both a dry run and a successful commit. A commit with problems never reaches
+ * this shape — it is a 422 `VALIDATION_FAILED` carrying `details: { problems, summary }`
+ * instead (README.md §Errors).
+ */
+export interface ImportReport {
+  ok: boolean;
+  problems: ImportProblem[];
+  summary: ImportSummary;
+  imported: number;
 }
 
 // --- cone orders ------------------------------------------------------------

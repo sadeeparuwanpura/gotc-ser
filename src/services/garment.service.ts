@@ -218,6 +218,10 @@ async function copyOperations(
     machineType: operation.machineType,
     seamLengthCm: operation.seamLengthCm,
     threads: new Map(operation.threads),
+    colourCode: operation.colourCode,
+    colourOverrides: new Map(operation.colourOverrides),
+    threadsPerPosition: new Map(operation.threadsPerPosition),
+    machines: operation.machines,
     notes: operation.notes
   }));
 

@@ -24,8 +24,14 @@ in `threadCalculation.test.ts`:
 |---|---|---|---|---|
 | 120 Surfilor | 53.92 | 724,684.80 | 144.94 | **145** |
 | 160 Gramax | 52.65 | 707,616.00 | 141.52 | **142** |
-| 120 Epic | 0.50 | 6,746.88 | 1.35 | **2** |
-| **Order total** | | **1,439,047.68 m** | | **289** |
+| 120 Epic | 0.50 | 6,746.88 | 1.35 | **4** |
+| **Order total** | | **1,439,047.68 m** | | **291** |
+
+Epic's own consumption rounds to 2 cones, but §"A cone feeds one position" below threads it
+at four machine positions across the line (needle + bobbin on the lock stitch, needle +
+bobbin on the bartack), so the threading floor lifts it to 4 and the order total to 291 — this
+table originally showed the pre-threading-floor figures (2 and 289) and was never corrected
+when that rule shipped.
 
 If the intent was for the seed to produce 210, the seed data needs changing — not the
 arithmetic. Flagging rather than guessing.
@@ -248,3 +254,114 @@ The thread-requirement table says which rule decided each number, because
 ```
 5 m ÷ 50 m = 0.09 → 2 cones · 2 positions threaded at once
 ```
+
+---
+
+## CR-GOTC-01
+
+Three requirements, one change request: **R4** puts colour in the style instead of the
+thread library; **R1** lets a needle, looper or spreader run two threads instead of one;
+**R5** adds a machine-setup view (cones to mount) alongside the existing purchase view (cones
+to buy). `src/domain/threadCalculation.ts` is still the one place that does the arithmetic —
+see the module's own doc comments for the mechanics (`colourAt`, `threadsPerPosition`,
+`rollUpByThread`, `machineSetup`) and README.md §"The calculation" for the summary.
+
+### What changed, and why
+
+- **Colour moved off the thread library and onto the operation.** The old model put a thread
+  entry's colour on the thread itself, so "160 Gramax in White" and "160 Gramax in C9573"
+  were two separate library rows with the same ticket, brand, composition and cone yield —
+  genuinely the same spool, stocked twice. R4 makes colour a property of *where a thread is
+  used*: one `colourCode` per operation, optionally overridden per position. Everything that
+  used to group purely by thread now groups by `(threadId, colour)`, because two shades of
+  one thread are still two different cones to buy and two different cones to mount.
+- **An operation can have a thread but no colour.** Deliberately allowed — R4 says a position
+  with a thread and no colour still contributes metres (grouped under colour `''`), it is
+  just incomplete. This is why completeness is now three numbers
+  (`noMachineType`, `positionsWithoutThread`, `positionsWithoutColour`) rather than one
+  boolean; `isOperationComplete` is still the boolean, built on top.
+- **`threadsPerPosition` multiplies, it does not add a position.** Running two threads through
+  one needle is not the same as having two needles: it doubles what that needle consumes
+  (R1), and it doubles the cones that needle's slot needs mounted, but it is still one
+  machine slot for the threading-floor "counted once" rule. That rule itself generalised from
+  "keep the slot's count" to "keep the slot's maximum count × threadsPerPosition", because the
+  same position can now show up at 1 thread in one operation and 2 in another.
+- **Machine setup is a new question, not a rename of the threading floor.** The threading
+  floor (`ThreadRollupEntry.threadingCones`) answers "how many cones of this thread/colour
+  must the order buy, at minimum, so every machine on the line can be threaded at once" — a
+  purchasing question. `machineSetup` answers "what do I physically mount on which machine,
+  and in what order" — a shop-floor question. `SAMPLE_ROOM` mode's totals equal the threading
+  floor by construction (both are "one of each machine type, cones added once per distinct
+  layout"), which is asserted directly in the test vectors and the API test rather than left
+  to coincidence.
+
+### The pinned test vectors
+
+`src/domain/threadCalculation.test.ts` vectors 13–24 are the CR's own worked examples
+(two-thread metres, the max rule on a re-used slot, splitting one thread's cones across two
+shades, the customer's worked machine-setup example growing from 6 to 10 to 13 cones as
+operations are added, and `PRODUCTION_LINE` scaling by `machines`). They were supplied
+pre-verified; where this implementation's first draft disagreed with one, the implementation
+was the thing that was wrong, not the vector.
+
+### The migration
+
+`threads` moves from a unique `{ brand, ticket, colour }` index to `{ brand, ticket,
+composition, coneYieldM }`, which can collapse existing rows that only differed by colour.
+`src/migrations/cr01-thread-colour.ts` (`npm run migrate:cr01`) does the one-time move: group
+the existing threads by the new key, keep one survivor per group (most operations using it,
+oldest on a tie), rewrite every operation that pointed at a merged thread onto the survivor,
+and set that operation's `colourCode` from whichever colour sat on the most positions
+(ties go to the NEEDLE position, then to whichever position sorts first). Positions whose old
+colour lost the tie become `colourOverrides` instead. Unit-price disagreements within a merged
+group are reported, not resolved — the survivor keeps its own price and a human decides
+whether that is still right. Cone orders are snapshots and are never touched.
+
+**Deploy procedure:**
+
+1. Back up the database (or at least the `threads` and `operations` collections).
+2. `npm run migrate:cr01 -- --dry-run` and read the report — group and merge counts, how many
+   operations will change, and any price conflicts.
+3. Run it for real: `npm run migrate:cr01`.
+4. Deploy this build.
+
+**Order matters: the migration must run before this server build is deployed**, not after.
+The old unique index (`brand_1_ticket_1_colour_1`) has to be dropped — which only the
+migration does — before any code that no longer declares a `colour` field on `Thread` tries
+to create a second thread with the same brand/ticket/composition/coneYieldM but a different
+colour; against the old index that is perfectly legal (different colour, different document),
+against the model's new validation there is no colour field left to make it legal. Running
+the server build first would mean every write by `threadsPerPosition`-era code is checked
+against an index the migration has not retired yet.
+
+### Import (R2) — `GET .../operations/template`, `POST .../operations/import`
+
+**Parsing happens in the browser, not here.** `read-excel-file` (client-side) turns the
+uploaded workbook into plain JSON rows of strings; this server never opens an uploaded file,
+so `exceljs` is only ever used to *write* the template the browser starts from
+(`operation-template.service.ts`). That keeps the one `CLAUDE.md` rule about no file uploads
+true in spirit — nothing arrives here as a file, only as a body `express.json()` already
+parses — while still getting a real Excel workbook, with dropdowns and folded columns, in the
+user's hands.
+
+**The server is still the only validator.** The client reads cells and converts them to
+strings; it does not decide whether a machine type exists, whether a thread is active, or
+whether a colour code is shaped correctly. Every rule in CR01-CONTRACT's Import section —
+the machine-type and thread lookups, the colour regex, the 1/2 threads rule, the bobbin
+exception — runs once, in `operation-import.service.ts`, the same way whether the caller is
+previewing (`dryRun: true`) or committing. A dry run never writes; a commit with even one
+problem writes nothing either — `POST .../operations/import` is all-or-nothing, the same
+guarantee `withTransaction` already gives reorder, duplicate and cascade delete elsewhere in
+this file, so a half-imported sheet can never sit next to the garment's existing operations.
+
+**The 300-row cap is a zod rule, not a service one** — `rows` is bounded `1..300` on the body
+schema itself (`operation-import.schema.ts`), so an oversized sheet is refused before a single
+cell is looked at, as the ordinary `422 VALIDATION_FAILED` envelope rather than the
+`{ problems, summary }` shape a too-large-but-otherwise-normal sheet gets.
+
+**300 rows comfortably fit under the existing 1 MB `express.json()` limit** (`app.ts`) — no
+route-specific override was needed. A deliberately heavy synthetic row (a notes field, five
+populated positions, long thread labels) measured at ~597 bytes; 300 of them stringify to
+about 0.17 MB, under a fifth of the cap. A sheet that did try to push past 1 MB would already
+have failed the 300-row cap first in every realistic case, since the two limits are nowhere
+near each other.

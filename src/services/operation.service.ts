@@ -3,14 +3,17 @@ import { GarmentModel } from '../models/garment.model';
 import { OperationModel, type OperationDocument } from '../models/operation.model';
 import { ThreadModel } from '../models/thread.model';
 import {
+  colourAt,
   distinctThreadCodes,
   formatPositionSpecs,
   formatThreadSummary,
   isOperationComplete,
+  operationCompleteness,
   operationMetres,
   positionMetres,
   roundTo,
   sortPositions,
+  threadsPerPosition as threadsPerPositionAt,
   type MachineType as DomainMachineType,
   type Thread as DomainThread
 } from '../domain/threadCalculation';
@@ -46,17 +49,20 @@ function toDTO(operation: OperationDocument, master: MasterData): OperationDTO {
     machineTypeCode: machineType?.code ?? null,
     machineTypeColour: machineType?.colour ?? null,
     seamLengthCm: domain.seamLengthCm,
+    colourCode: domain.colourCode ?? '',
+    machines: domain.machines ?? 1,
     notes: operation.notes,
     isComplete: isOperationComplete(domain, machineType),
+    completeness: operationCompleteness(domain, machineType),
     operationMetres: roundTo(operationMetres(domain, machineType), 2),
     threadSummary: formatThreadSummary(domain, machineType, master.threads),
     /*
      * The printed cells for the operation breakdown, from the same formatter the cone order
      * uses — so the two documents can never describe a position differently.
      *
-     * `withCode` appends the thread's shade code: `LOOPER - 2 - 120 SURFILOR - C9573`. The
-     * breakdown is the sheet the floor works from, and the code is what they pull a cone by,
-     * so it carries it; the cone order's snapshot rows are deliberately left alone.
+     * `withCode` appends the position's effective colour: `LOOPER - 2 - 120 SURFILOR -
+     * C9573`. The breakdown is the sheet the floor works from, and the colour is what they
+     * pull a cone by, so it carries it; the cone order's older snapshot rows are untouched.
      *
      * An unassigned position still formats as "—" with no code, which is why this does not
      * make the breakdown depend on thread data: it prints while assignment is incomplete.
@@ -66,22 +72,30 @@ function toDTO(operation: OperationDocument, master: MasterData): OperationDTO {
       withCode: true
     }),
     /*
-     * The shade codes for the operations table's own column. Derived from the same position
-     * entries as the two strings above, so a code can never appear on one surface and not
-     * another — and de-duplicated, because two positions on one thread is one cone to fetch.
+     * The effective colours for the operations table's own column. Derived from the same
+     * position entries as the two strings above, so a colour can never appear on one surface
+     * and not another — and de-duplicated, because two positions on one colour is one cone.
      */
     threadCodes: distinctThreadCodes(domain, machineType, master.threads),
-    positions: sortPositions(machineType).map((position) => ({
-      id: position.id,
-      position: position.position,
-      count: position.count,
-      consumptionRatio: position.consumptionRatio,
-      threadId: domain.threads[position.id] ?? null,
-      metresPerGarment: roundTo(
-        positionMetres(domain.seamLengthCm, position.consumptionRatio, position.count),
-        2
-      )
-    }))
+    positions: sortPositions(machineType).map((position) => {
+      const tpp = threadsPerPositionAt(domain, position);
+      const override = domain.colourOverrides?.[position.id];
+      return {
+        id: position.id,
+        position: position.position,
+        count: position.count,
+        consumptionRatio: position.consumptionRatio,
+        threadId: domain.threads[position.id] ?? null,
+        threadsPerPosition: tpp,
+        colour: colourAt(domain, position),
+        colourOverride: override ?? null,
+        metresPerGarment: roundTo(
+          positionMetres(domain.seamLengthCm, position.consumptionRatio, position.count, tpp),
+          2
+        ),
+        mountedCones: position.count * tpp
+      };
+    })
   };
 }
 
@@ -140,19 +154,28 @@ export async function updateOperation(id: string, body: UpdateOperationBody): Pr
     if (changed) {
       operation.machineType = next;
       // The new machine's positions are different ones, so the old assignments are void.
+      // `colourCode` and `machines` are the operation's own, not the machine's, so they stay.
       operation.threads = new Map();
+      operation.colourOverrides = new Map();
+      operation.threadsPerPosition = new Map();
     }
   }
 
   if (body.name !== undefined) operation.name = body.name;
   if (body.seamLengthCm !== undefined) operation.seamLengthCm = body.seamLengthCm;
+  if (body.colourCode !== undefined) operation.colourCode = body.colourCode;
+  if (body.machines !== undefined) operation.machines = body.machines;
   if (body.notes !== undefined) operation.notes = body.notes;
 
   await operation.save();
   return toDTO(operation, await loadMasterData());
 }
 
-/** One position at a time, matching the select in the expanded thread panel. */
+/**
+ * One position at a time, matching the select in the expanded thread panel. `threadId`,
+ * `threadsPerPosition` (R1) and `colour` (R4) are independent — the schema's refine already
+ * guarantees at least one is present.
+ */
 export async function updateOperationThread(
   id: string,
   body: UpdateOperationThreadBody
@@ -167,21 +190,46 @@ export async function updateOperationThread(
   if (!machineType) {
     throw HttpError.validation('Pick a machine type before assigning threads.');
   }
-  if (!machineType.positions.some((position) => position.id === body.positionId)) {
+  const position = machineType.positions.find((candidate) => candidate.id === body.positionId);
+  if (!position) {
     throw HttpError.notFound('That thread position does not belong to this operation’s machine type.');
   }
 
-  if (body.threadId === null) {
-    operation.threads.delete(body.positionId);
-  } else {
-    const thread = await ThreadModel.exists({ _id: new Types.ObjectId(body.threadId) });
-    if (!thread) {
-      throw HttpError.notFound('That thread does not exist.');
-    }
-    operation.threads.set(body.positionId, new Types.ObjectId(body.threadId));
+  if (body.threadsPerPosition === 2 && position.position === 'BOBBIN') {
+    throw HttpError.validation('A bobbin always carries one thread.');
   }
 
-  operation.markModified('threads');
+  if (body.threadId !== undefined) {
+    if (body.threadId === null) {
+      operation.threads.delete(body.positionId);
+    } else {
+      const thread = await ThreadModel.exists({ _id: new Types.ObjectId(body.threadId) });
+      if (!thread) {
+        throw HttpError.notFound('That thread does not exist.');
+      }
+      operation.threads.set(body.positionId, new Types.ObjectId(body.threadId));
+    }
+    operation.markModified('threads');
+  }
+
+  if (body.threadsPerPosition !== undefined) {
+    if (body.threadsPerPosition === 2) {
+      operation.threadsPerPosition.set(body.positionId, 2);
+    } else {
+      operation.threadsPerPosition.delete(body.positionId);
+    }
+    operation.markModified('threadsPerPosition');
+  }
+
+  if (body.colour !== undefined) {
+    if (body.colour === null || body.colour === '') {
+      operation.colourOverrides.delete(body.positionId);
+    } else {
+      operation.colourOverrides.set(body.positionId, body.colour);
+    }
+    operation.markModified('colourOverrides');
+  }
+
   await operation.save();
   return toDTO(operation, master);
 }

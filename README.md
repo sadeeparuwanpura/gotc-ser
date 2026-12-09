@@ -152,11 +152,21 @@ Base path `/api`. Everything except `/api/health` and `/api/auth/*` needs the se
 | `GET` | `/garments/:id/calculation?quantity=&wastagePercent=&roundingMode=` | signed in |
 | `GET` | `/garments/:id/operations` | signed in |
 | `POST` | `/garments/:id/operations` | `operations` |
+| `GET` | `/garments/:id/operations/template` | signed in |
+| `POST` | `/garments/:id/operations/import` | `operations` |
 | `PATCH` | `/garments/:id/operations/order` | `operations` |
 | `PATCH`/`DELETE` | `/operations/:id`, `/operations/:id/threads` | `operations` |
 | `GET` | `/orders?status=&q=&page=&limit=` · `/orders/:id` | signed in |
 | `POST`/`DELETE` | `/orders`, `/orders/:id`, `/orders/:id/submit` | `orders` |
 | `POST` | `/orders/:id/approve` · `/reject` · `/place` | `approve` |
+
+`PATCH /operations/:id` also takes `colourCode?: string` (`''` clears it) and `machines?: number`
+(integer 1–50, for PRODUCTION_LINE machine setup). Changing `machineTypeId` clears `threads`,
+`colourOverrides` and `threadsPerPosition` — `colourCode` and `machines` are the operation's
+own and survive. `PATCH /operations/:id/threads` takes
+`{ positionId, threadId?: string | null, threadsPerPosition?: 1 | 2, colour?: string | null }`;
+at least one of the three must be present. `threadsPerPosition: 2` on a BOBBIN is refused
+(422, "A bobbin always carries one thread."). See CR-GOTC-01 below.
 
 Printing has no endpoints: both sheets render in the browser from `GET /garments/:id` +
 `/operations`, or from the order snapshot.
@@ -169,9 +179,9 @@ Printing has no endpoints: both sheets render in the browser from `GET /garments
 thread-requirement table and both printed documents.
 
 ```
-positionMetres    = (seamLengthCm / 100) × consumptionRatio × count
+positionMetres    = (seamLengthCm / 100) × consumptionRatio × count × threadsPerPosition
 operationMetres   = Σ positionMetres over the machine type's positions
-threadMetres      = Σ positionMetres grouped by the thread at each position
+threadMetres      = Σ positionMetres grouped by (thread, colour) at each position
 metresOrder       = threadMetres × quantity
 metresWithWastage = metresOrder × (1 + wastagePercent / 100)
 rawCones          = metresWithWastage / coneYieldM
@@ -188,6 +198,34 @@ order creation, stored on the order and printed on the sheet.
 **Cone orders are snapshots.** `POST /orders` freezes identity, quantity, wastage, rounding
 mode, `rows`, `lines` and totals. Editing the garment afterwards never changes an order that
 already exists.
+
+### CR-GOTC-01 — colour, two threads per position, machine setup
+
+- **Colour groups everything.** A thread library entry no longer carries a colour; an
+  operation carries one `colourCode`, and any position may override it. The effective
+  colour at a position is the override if set, else the operation's `colourCode` (both
+  trimmed and UPPERCASE; `''` means not entered). Every grouping operation — the roll-up
+  above, purchase cones, threading cones, cone order lines, breakdown cells — groups by
+  `(threadId, colour)`, not by thread alone. `CalculationThread.key` is
+  `` `${threadId}|${colour}` ``. An operation is complete only when it has a machine type and
+  every position has both a thread and a non-empty colour; `GET .../operations` reports this
+  as `completeness: { noMachineType, positionsWithoutThread, positionsWithoutColour }`
+  alongside the existing `isComplete`.
+- **Two threads per position.** `threadsPerPosition` is 1 (default) or 2 on NEEDLE,
+  UPPER_LOOPER, LOWER_LOOPER and SPREADER; BOBBIN is always 1. Threading cones for a slot are
+  `count × threadsPerPosition`, and when the same position carries the same (thread, colour)
+  at 1 thread in one operation and 2 in another, the threading floor keeps the **maximum**,
+  not the sum — one machine, re-used.
+- **Machine setup** (`calculation.machineSetup.{sampleRoom,productionLine}`) is cones to
+  mount, with no metres involved: `SAMPLE_ROOM` assumes one machine per machine type, where a
+  changed layout on a repeated machine type is a re-thread that adds only the cones the
+  changed positions need, and its totals equal the threading floor above; `PRODUCTION_LINE`
+  gives every qualifying operation its own row — one row per operation, not per layout, so
+  `machines` (default 1, integer 1–50) can be edited per operation — each needing a full set
+  of `Σ count × threadsPerPosition` cones, `machines` times over.
+
+See `NOTES.md` §CR-GOTC-01 for the full rationale, the pinned test vectors and the thread
+migration this shipped with.
 
 ---
 

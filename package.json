@@ -13,7 +13,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "seed": "tsx src/seed/seed.ts",
-    "seed:reset": "tsx src/seed/seed.ts --reset"
+    "seed:reset": "tsx src/seed/seed.ts --reset",
+    "migrate:cr01": "tsx src/migrations/run-cr01.ts"
   },
   "engines": {
     "node": ">=20 <23"
@@ -23,6 +24,7 @@
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
+    "exceljs": "^4.4.0",
     "express": "^5.1.0",
     "express-rate-limit": "^7.5.0",
     "helmet": "^8.0.0",

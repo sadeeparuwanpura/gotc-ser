@@ -33,6 +33,16 @@ export function toDomainOperation(operation: OperationDocument): DomainOperation
     threads[positionId] = threadId.toString();
   });
 
+  const colourOverrides: Record<string, string> = {};
+  operation.colourOverrides.forEach((colour, positionId) => {
+    colourOverrides[positionId] = colour;
+  });
+
+  const threadsPerPosition: Record<string, number> = {};
+  operation.threadsPerPosition.forEach((count, positionId) => {
+    threadsPerPosition[positionId] = count;
+  });
+
   return {
     id: operation._id.toHexString(),
     sequence: operation.sequence,
@@ -40,6 +50,10 @@ export function toDomainOperation(operation: OperationDocument): DomainOperation
     machineTypeId: operation.machineType ? operation.machineType.toString() : null,
     seamLengthCm: operation.seamLengthCm,
     threads,
+    colourCode: operation.colourCode,
+    colourOverrides,
+    threadsPerPosition,
+    machines: operation.machines,
     notes: operation.notes
   };
 }
@@ -68,7 +82,6 @@ export async function loadMasterData(): Promise<{
       brand: thread.brand,
       ticket: thread.ticket,
       composition: thread.composition,
-      colour: thread.colour,
       coneYieldM: thread.coneYieldM
     }))
   };
@@ -124,6 +137,10 @@ export async function calculateForGarment(
 /**
  * The per-operation rows the printed cone order freezes. The column count of the sheet is
  * the widest row's cell count; shorter rows get empty cells at render time.
+ *
+ * R4 — new orders carry the colour code on every cell (`withCode: true`), because the floor
+ * now needs it to pull the right shade off the rack. Existing order snapshots were written
+ * without it and are never rebuilt — see NOTES.md §CR-GOTC-01.
  */
 export function buildOrderRows(context: CalculationContext): OrderRowDTO[] {
   const machineTypeById = new Map(context.machineTypes.map((machine) => [machine.id, machine]));
@@ -136,7 +153,7 @@ export function buildOrderRows(context: CalculationContext): OrderRowDTO[] {
       sequence: operation.sequence,
       name: operation.name,
       machineName: machineType?.name ?? '',
-      cells: formatPositionSpecs(operation, machineType, context.threads, { upper: true })
+      cells: formatPositionSpecs(operation, machineType, context.threads, { upper: true, withCode: true })
     };
   });
 }

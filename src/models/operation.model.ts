@@ -8,6 +8,15 @@ export interface OperationAttrs {
   seamLengthCm: number;
   /** Keyed by the machine type's embedded position `_id`. Cleared when the machine changes. */
   threads: Map<string, Types.ObjectId>;
+  /** R4 — one colour per operation, trimmed + UPPERCASE. `''` = not entered. */
+  colourCode: string;
+  /** R4 — per-position colour override, keyed by position id. Cleared when the machine changes. */
+  colourOverrides: Map<string, string>;
+  /** R1 — per-position thread count, keyed by position id. Only `2` is ever stored; absent
+   *  means 1. Cleared when the machine changes. */
+  threadsPerPosition: Map<string, number>;
+  /** R5 — how many machines run this operation, for PRODUCTION_LINE machine setup. */
+  machines: number;
   notes: string;
   createdAt: Date;
   updatedAt: Date;
@@ -27,6 +36,18 @@ const OperationSchema = new Schema<OperationAttrs>(
       of: { type: Schema.Types.ObjectId, ref: 'Thread' },
       default: (): Map<string, Types.ObjectId> => new Map()
     },
+    colourCode: { type: String, trim: true, uppercase: true, default: '' },
+    colourOverrides: {
+      type: Map,
+      of: String,
+      default: (): Map<string, string> => new Map()
+    },
+    threadsPerPosition: {
+      type: Map,
+      of: Number,
+      default: (): Map<string, number> => new Map()
+    },
+    machines: { type: Number, default: 1, min: 1, max: 50 },
     notes: { type: String, trim: true, default: '' }
   },
   { timestamps: true }

@@ -6,7 +6,6 @@ export interface ThreadAttrs {
   /** Ticket is inverse weight — a higher ticket is a finer thread. Do not "correct" this. */
   ticket: number;
   composition: string;
-  colour: string;
   coneYieldM: number;
   unitPrice: number;
   active: boolean;
@@ -27,7 +26,6 @@ const ThreadSchema = new Schema<ThreadAttrs>(
       max: [TICKET_MAX, `Ticket must be between ${TICKET_MIN} and ${TICKET_MAX}. Higher ticket means finer thread.`]
     },
     composition: { type: String, required: true, trim: true },
-    colour: { type: String, required: true, trim: true, default: 'White' },
     coneYieldM: { type: Number, required: true, min: [1, 'Cone yield must be a positive number of metres.'] },
     unitPrice: { type: Number, default: 0, min: 0 },
     active: { type: Boolean, default: true }
@@ -35,7 +33,11 @@ const ThreadSchema = new Schema<ThreadAttrs>(
   { timestamps: true }
 );
 
-/** One library entry per brand / ticket / colour. */
-ThreadSchema.index({ brand: 1, ticket: 1, colour: 1 }, { unique: true });
+/**
+ * R4 (CR-GOTC-01) — colour moved off the thread library entry and onto the operation, so
+ * one library entry per brand / ticket / composition / cone yield. `cr01-thread-colour.ts`
+ * migrates the thread colours it replaces onto the operations that used them.
+ */
+ThreadSchema.index({ brand: 1, ticket: 1, composition: 1, coneYieldM: 1 }, { unique: true });
 
 export const ThreadModel = model<ThreadAttrs>('Thread', ThreadSchema);

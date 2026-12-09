@@ -19,6 +19,7 @@ import {
   postOperation,
   removeOperation
 } from '../controllers/operation.controller';
+import { getOperationsTemplate, postOperationsImport } from '../controllers/operation-import.controller';
 import { requirePermission } from '../middleware/auth.middleware';
 
 export const garmentRouter = Router();
@@ -31,6 +32,8 @@ garmentRouter.post('/', requirePermission('info'), postGarment);
 garmentRouter.get('/:id/calculation', getCalculation);
 garmentRouter.get('/:id/operations', getOperations);
 garmentRouter.post('/:id/operations', requirePermission('operations'), postOperation);
+garmentRouter.get('/:id/operations/template', getOperationsTemplate);
+garmentRouter.post('/:id/operations/import', requirePermission('operations'), postOperationsImport);
 garmentRouter.patch('/:id/operations/order', requirePermission('operations'), patchOperationOrder);
 garmentRouter.post('/:id/duplicate', requirePermission('info'), postDuplicate);
 garmentRouter.post('/:id/approve', requirePermission('approve'), postApproveGarment);

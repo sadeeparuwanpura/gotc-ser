@@ -164,6 +164,9 @@ export async function seedDatabase(): Promise<SeedSummary> {
         machineType: machineType._id,
         seamLengthCm: operation.seamLengthCm,
         threads: threadMap,
+        // R4 — every seeded operation carries the thread library's old colour as its colour
+        // code, so the seeded figures are unchanged after the colour moved off the thread.
+        colourCode: 'WHITE',
         notes: ''
       };
     });

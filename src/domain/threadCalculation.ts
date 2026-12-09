@@ -6,7 +6,8 @@
  * thread-requirement table, the printed cone order and the register must never be able to
  * disagree, and one implementation is the only way to guarantee that.
  *
- * Pure functions only: no database, no HTTP, no framework. See CALCULATIONS.md.
+ * Pure functions only: no database, no HTTP, no framework. See CALCULATIONS.md and
+ * NOTES.md §CR-GOTC-01 for the colour, two-thread and machine-setup rules added here.
  */
 
 import {
@@ -43,7 +44,6 @@ export interface Thread {
   /** Inverse weight — a higher ticket is a finer thread. */
   ticket: number;
   composition: string;
-  colour: string;
   coneYieldM: number;
 }
 
@@ -55,6 +55,15 @@ export interface Operation {
   seamLengthCm: number;
   /** Keyed by machine-type position id; values are thread ids. */
   threads: Record<string, string | undefined>;
+  /** One colour per operation, trimmed + UPPERCASE. `''` means not entered. Optional so small
+   *  fixtures can omit it entirely — treated the same as `''`. */
+  colourCode?: string;
+  /** Per-position colour, keyed by position id. Overrides `colourCode` at that position only. */
+  colourOverrides?: Record<string, string | undefined>;
+  /** Per-position thread count, keyed by position id. Only `2` is ever stored; absent means 1. */
+  threadsPerPosition?: Record<string, number | undefined>;
+  /** How many machines run this operation, for PRODUCTION_LINE machine setup. Default 1. */
+  machines?: number;
   notes?: string;
 }
 
@@ -81,21 +90,26 @@ export interface ThreadConsumer {
 }
 
 export interface ThreadRollupEntry {
+  /** `${threadId}|${colour}` — everything that groups by thread groups by this pair. */
+  key: string;
   threadId: string;
+  /** The effective colour this group was rolled up under. `''` = no colour yet. */
+  colour: string;
   thread: Thread;
   metresPerGarment: number;
   consumers: ThreadConsumer[];
   /**
-   * How many cones of this thread must be **mounted at once**.
+   * How many cones of this (thread, colour) must be **mounted at once**.
    *
    * A cone feeds one position. A double-needle machine running the same thread on both
    * needles needs two cones standing on it, however little thread the job consumes — you
    * cannot feed two needles from one cone.
    *
-   * **Each machine is counted once.** A sequence re-uses the same machine over and over —
-   * STY-4471 puts four operations on the one Four Thread Overlock — and that is one machine
-   * being used again, not four overlocks standing on the line. Its needles are threaded
-   * once, so the cones on it are counted once no matter how many operations run there.
+   * **Each machine slot is counted once, at its maximum.** A sequence re-uses the same
+   * machine over and over — STY-4471 puts four operations on the one Four Thread Overlock —
+   * and that is one machine being used again, not four overlocks standing on the line. When
+   * the same position carries this (thread, colour) with one thread in one operation and two
+   * in another (R1), the slot needs the larger of the two, not their sum.
    */
   threadingCones: number;
 }
@@ -113,16 +127,21 @@ export interface RoundingResult {
 }
 
 export interface CalculationThread {
+  /** `${threadId}|${colour}` — use as the React key; two colours of one thread are two rows. */
+  key: string;
   threadId: string;
   brand: string;
   ticket: number;
   composition: string;
+  /** From the operations, not the thread library. `''` = positions with no colour yet. */
   colour: string;
   coneYieldM: number;
   metresPerGarment: number;
   metresOrder: number;
   metresWithWastage: number;
   rawCones: number;
+  /** ceil(rawCones), consumption alone — the threading floor is not folded in here. */
+  consumptionCones: number;
   /** Cones needed to thread the line at once — the floor under `cones`. */
   threadingCones: number;
   /** What to buy: the greater of consumption and the threading requirement. */
@@ -152,6 +171,55 @@ export interface IncompleteOperationRef {
   name: string;
 }
 
+// ---------------------------------------------------------------------------
+// R5 — machine setup cones
+// ---------------------------------------------------------------------------
+
+export type MachineSetupMode = 'SAMPLE_ROOM' | 'PRODUCTION_LINE';
+
+export interface MachineSetupItem {
+  position: PositionName;
+  threadId: string;
+  brand: string;
+  ticket: number;
+  colour: string;
+  /** Per machine: count × threadsPerPosition. In SAMPLE_ROOM, only the cones this group adds. */
+  cones: number;
+}
+
+export interface MachineSetupGroup {
+  machineTypeId: string;
+  machineTypeName: string;
+  machineTypeCode: string;
+  machineTypeColour: string;
+  /** PRODUCTION_LINE: the single operation this row is. SAMPLE_ROOM: always null. */
+  operationId: string | null;
+  operationSequences: number[];
+  /** SAMPLE_ROOM: always 1. PRODUCTION_LINE: the operation's own `machines`. */
+  machines: number;
+  /** SAMPLE_ROOM only — a layout this machine has not carried before. */
+  rethread: boolean;
+  items: MachineSetupItem[];
+  /** Σ items.cones × machines. */
+  cones: number;
+}
+
+export interface MachineSetupLine {
+  key: string;
+  threadId: string;
+  brand: string;
+  ticket: number;
+  colour: string;
+  cones: number;
+}
+
+export interface MachineSetup {
+  mode: MachineSetupMode;
+  groups: MachineSetupGroup[];
+  lines: MachineSetupLine[];
+  totalCones: number;
+}
+
 export interface Calculation {
   quantity: number;
   wastagePercent: number;
@@ -166,6 +234,7 @@ export interface Calculation {
   incompleteOperations: IncompleteOperationRef[];
   threads: CalculationThread[];
   operations: CalculationOperation[];
+  machineSetup: { sampleRoom: MachineSetup; productionLine: MachineSetup };
 }
 
 export interface PositionSpec {
@@ -173,11 +242,18 @@ export interface PositionSpec {
   count: number;
   /** `<ticket> <brand>`, or an em dash when the position has no thread. */
   spec: string;
-  /**
-   * The thread's shade code — "C9573" — which is what the floor pulls a cone by. Held on
-   * the thread's `colour` field. Empty when the position has no thread.
-   */
+  /** Effective colour (override, else the operation's colour code), uppercase, when a thread
+   *  is assigned. `''` when the position has no thread. */
   code: string;
+  /** 1 or 2 — the marker "(2 threads)" / "(2 THREADS)" only appears when this is 2 and a
+   *  thread is assigned. */
+  threadsPerPosition: 1 | 2;
+}
+
+export interface OperationCompleteness {
+  noMachineType: boolean;
+  positionsWithoutThread: number;
+  positionsWithoutColour: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -220,20 +296,43 @@ export function sortPositions(machineType: MachineType | null): MachinePosition[
   );
 }
 
+/** R1 — 1 or 2. BOBBIN always carries one thread, whatever the operation's map says. */
+export function threadsPerPosition(operation: Operation, position: MachinePosition): 1 | 2 {
+  if (position.position === 'BOBBIN') return 1;
+  return operation.threadsPerPosition?.[position.id] === 2 ? 2 : 1;
+}
+
+/**
+ * R4 — the position's own colour override if it has one, else the operation's colour code.
+ * Always trimmed and UPPERCASE, so "white" and "White" and " WHITE " are one colour.
+ */
+export function colourAt(operation: Operation, position: MachinePosition): string {
+  const override = operation.colourOverrides?.[position.id];
+  const colour = (override && override.trim()) || operation.colourCode || '';
+  return colour.trim().toUpperCase();
+}
+
 // ---------------------------------------------------------------------------
 // Step 1 — metres per position, per garment
 // ---------------------------------------------------------------------------
 
 /**
- * `positionMetres = (seamLengthCm / 100) × consumptionRatio × count`
+ * `positionMetres = (seamLengthCm / 100) × consumptionRatio × count × threadsPerPosition`
  *
  * The /100 converts seam centimetres to metres. `count` multiplies because a two-needle
- * machine lays two parallel threads over the same seam length.
+ * machine lays two parallel threads over the same seam length; `threadsPerPosition` (R1)
+ * multiplies again because running two threads through one needle doubles what that needle
+ * consumes without adding another needle to the machine.
  */
-export function positionMetres(seamLengthCm: number, consumptionRatio: number, count: number): number {
+export function positionMetres(
+  seamLengthCm: number,
+  consumptionRatio: number,
+  count: number,
+  threadsPerPosition: number = 1
+): number {
   const seam = Number.isFinite(seamLengthCm) ? seamLengthCm : 0;
   if (seam <= 0) return 0;
-  return (seam / 100) * consumptionRatio * count;
+  return (seam / 100) * consumptionRatio * count * threadsPerPosition;
 }
 
 // ---------------------------------------------------------------------------
@@ -248,18 +347,27 @@ export function positionMetres(seamLengthCm: number, consumptionRatio: number, c
 export function operationMetres(operation: Operation, machineType: MachineType | null): number {
   return sortPositions(machineType).reduce(
     (total, position) =>
-      total + positionMetres(operation.seamLengthCm, position.consumptionRatio, position.count),
+      total +
+      positionMetres(
+        operation.seamLengthCm,
+        position.consumptionRatio,
+        position.count,
+        threadsPerPosition(operation, position)
+      ),
     0
   );
 }
 
 // ---------------------------------------------------------------------------
-// Step 3 — roll up per thread, per garment
+// Step 3 — roll up per thread and colour, per garment
 // ---------------------------------------------------------------------------
 
 /**
- * Groups every position of every operation by the thread assigned to it. Positions with
- * no thread contribute nothing and make the operation incomplete.
+ * Groups every position of every operation by `${threadId}|${colour}` (R4) — two colours of
+ * the same thread are two rows everywhere downstream: purchase cones, threading cones,
+ * thread requirement rows, cone order lines. Positions with no thread contribute nothing and
+ * make the operation incomplete; a position with a thread but no colour still contributes
+ * metres, grouped under colour `''`.
  */
 export function rollUpByThread(
   operations: readonly Operation[],
@@ -270,11 +378,13 @@ export function rollUpByThread(
   const threadById = indexById(threads);
   const rollup = new Map<string, ThreadRollupEntry>();
   /**
-   * Position slots already counted toward each thread's threading floor, keyed by thread id.
-   * A position id belongs to exactly one machine type, so a member of this set means "this
-   * machine, at this position, already has a cone of this thread standing on it".
+   * Cones already mounted toward each group's threading floor, keyed by position id, value =
+   * the largest count × threadsPerPosition seen at that slot for this group. A position id
+   * belongs to exactly one machine type, so this is "the cones standing on this machine for
+   * this (thread, colour)" — counted once per machine, at its maximum, however many
+   * operations use it or whether they run one thread or two (R1).
    */
-  const threadedSlots = new Map<string, Set<string>>();
+  const mountedSlots = new Map<string, Map<string, number>>();
 
   const ordered = [...operations].sort((a, b) => a.sequence - b.sequence);
 
@@ -286,41 +396,33 @@ export function rollUpByThread(
       const thread = threadById.get(threadId);
       if (!thread) continue;
 
-      let entry = rollup.get(threadId);
-      let slots = threadedSlots.get(threadId);
+      const colour = colourAt(operation, position);
+      const key = `${threadId}|${colour}`;
+
+      let entry = rollup.get(key);
+      let slots = mountedSlots.get(key);
       if (!entry || !slots) {
-        entry = { threadId, thread, metresPerGarment: 0, consumers: [], threadingCones: 0 };
-        slots = new Set<string>();
-        rollup.set(threadId, entry);
-        threadedSlots.set(threadId, slots);
+        entry = { key, threadId, colour, thread, metresPerGarment: 0, consumers: [], threadingCones: 0 };
+        slots = new Map<string, number>();
+        rollup.set(key, entry);
+        mountedSlots.set(key, slots);
       }
 
-      const metres = positionMetres(operation.seamLengthCm, position.consumptionRatio, position.count);
+      const tpp = threadsPerPosition(operation, position);
+      const metres = positionMetres(operation.seamLengthCm, position.consumptionRatio, position.count, tpp);
       entry.metresPerGarment += metres;
 
       /*
-       * One cone per position slot: a two-needle position needs two cones on the machine.
-       *
-       * **Counted once per machine, however many operations use it.** Sequences repeat a
-       * machine constantly — four of STY-4471's twelve operations are on the one overlock —
-       * and re-using a machine does not put a second one on the line. Counting per operation
-       * inflated the cone order for every repeated machine; the overlock's cones are the
-       * cones on that overlock, whether it sews one seam or five.
-       *
-       * The set is per thread, and the key is the position id, which belongs to exactly one
-       * machine type. So the same machine carrying a *different* thread at that position in
-       * a later operation is still counted — one cone feeds one position, and a re-thread
-       * needs its own cone.
-       *
-       * Only for operations that actually sew, though. A seam length of zero means the
-       * operation has not been filled in yet — the screen shows "must be > 0" under the
-       * field — and a machine that sews nothing is not standing on the line consuming
-       * cones. Without this guard an empty draft operation would demand a cone order.
+       * Only for operations that actually sew. A seam length of zero means the operation has
+       * not been filled in yet — the screen shows "must be > 0" under the field — and a
+       * machine that sews nothing is not standing on the line consuming cones. Without this
+       * guard an empty draft operation would demand a cone order.
        */
-      if (operation.seamLengthCm > 0 && !slots.has(position.id)) {
-        slots.add(position.id);
-        entry.threadingCones += position.count;
+      if (operation.seamLengthCm > 0) {
+        const mounted = position.count * tpp;
+        slots.set(position.id, Math.max(slots.get(position.id) ?? 0, mounted));
       }
+
       entry.consumers.push({
         operationId: operation.id,
         sequence: operation.sequence,
@@ -329,6 +431,11 @@ export function rollUpByThread(
         metres
       });
     }
+  }
+
+  for (const [key, entry] of rollup) {
+    const slots = mountedSlots.get(key);
+    entry.threadingCones = slots ? [...slots.values()].reduce((sum, value) => sum + value, 0) : 0;
   }
 
   return [...rollup.values()];
@@ -406,11 +513,35 @@ export function applyRounding(
 // Derived flags
 // ---------------------------------------------------------------------------
 
-/** Complete when it has a machine type **and** every position has a thread. */
-export function isOperationComplete(operation: Operation, machineType: MachineType | null): boolean {
+/**
+ * R4 — complete only when the operation has a machine type, and every position carries both
+ * a thread and a non-empty effective colour. A position with a thread but no colour still
+ * counts toward `positionsWithoutColour` rather than `positionsWithoutThread` — it already
+ * contributes metres, it just has nowhere on the floor to pull a cone from.
+ */
+export function operationCompleteness(
+  operation: Operation,
+  machineType: MachineType | null
+): OperationCompleteness {
+  if (!operation.machineTypeId || !machineType) {
+    return { noMachineType: true, positionsWithoutThread: 0, positionsWithoutColour: 0 };
+  }
+
   const positions = sortPositions(machineType);
-  if (!operation.machineTypeId || !machineType || positions.length === 0) return false;
-  return positions.every((position) => Boolean(operation.threads[position.id]));
+  return {
+    noMachineType: false,
+    positionsWithoutThread: positions.filter((position) => !operation.threads[position.id]).length,
+    positionsWithoutColour: positions.filter((position) => colourAt(operation, position) === '').length
+  };
+}
+
+export function isOperationComplete(operation: Operation, machineType: MachineType | null): boolean {
+  const completeness = operationCompleteness(operation, machineType);
+  return (
+    !completeness.noMachineType &&
+    completeness.positionsWithoutThread === 0 &&
+    completeness.positionsWithoutColour === 0
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -421,8 +552,9 @@ export function isOperationComplete(operation: Operation, machineType: MachineTy
  * One entry per position slot, applying the collapse rules in CALCULATIONS.md:
  *
  * 1. Sort UPPER_LOOPER, LOWER_LOOPER, BOBBIN, SPREADER, NEEDLE.
- * 2. Adjacent upper + lower loopers carrying the same thread collapse into one LOOPER
- *    entry with the counts summed.
+ * 2. Adjacent upper + lower loopers collapse into one LOOPER entry (counts summed) only when
+ *    they carry the same thread, the same effective colour (R4) and the same threads per
+ *    position (R1).
  * 3. Otherwise a looper is UPPER LOOPER / LOWER LOOPER when the machine has both, and
  *    plain LOOPER when it has only one.
  */
@@ -447,17 +579,26 @@ export function positionSpecEntries(
     const threadId = operation.threads[position.id];
     const thread = threadId ? threadById.get(threadId) : undefined;
     const spec = thread ? `${thread.ticket} ${thread.brand}` : UNASSIGNED;
-    // The shade code the floor pulls by — "C9573". Blank when nothing is assigned.
-    const code = thread ? thread.colour : '';
+    // Effective colour — blank until a thread is actually assigned at this position.
+    const code = thread ? colourAt(operation, position) : '';
+    const tpp = threadsPerPosition(operation, position);
 
     const next = positions[index + 1];
     const collapses =
       position.position === 'UPPER_LOOPER' &&
       next?.position === 'LOWER_LOOPER' &&
-      operation.threads[next.id] === threadId;
+      operation.threads[next.id] === threadId &&
+      colourAt(operation, next) === colourAt(operation, position) &&
+      threadsPerPosition(operation, next) === tpp;
 
     if (collapses && next) {
-      entries.push({ label: 'LOOPER', count: position.count + next.count, spec, code });
+      entries.push({
+        label: 'LOOPER',
+        count: position.count + next.count,
+        spec,
+        code,
+        threadsPerPosition: tpp
+      });
       index += 2;
       continue;
     }
@@ -468,7 +609,7 @@ export function positionSpecEntries(
         : 'LOOPER'
       : POSITION_LABELS[position.position];
 
-    entries.push({ label, count: position.count, spec, code });
+    entries.push({ label, count: position.count, spec, code, threadsPerPosition: tpp });
     index += 1;
   }
 
@@ -476,8 +617,10 @@ export function positionSpecEntries(
 }
 
 /**
- * `{ upper: false }` → screen cells (`LOOPER 2 × 120 Surfilor`).
- * `{ upper: true }`  → printed cells (`LOOPER - 2 - 120 SURFILOR`).
+ * `{ upper: false }` → screen cells (`LOOPER 2 × 120 Surfilor (2 threads)`).
+ * `{ upper: true }`  → printed cells (`LOOPER - 2 - 120 SURFILOR (2 THREADS)`).
+ * The "(2 threads)" marker only appears when the spot runs two threads (R1) and a thread is
+ * actually assigned there.
  */
 export function formatPositionSpecs(
   operation: Operation,
@@ -487,24 +630,26 @@ export function formatPositionSpecs(
 ): string[] {
   return positionSpecEntries(operation, machineType, threads).map((entry) => {
     const showCode = options.withCode === true && entry.code !== '';
+    const twoThreads = entry.threadsPerPosition === 2 && entry.spec !== UNASSIGNED;
 
     if (options.upper) {
-      const code = showCode ? ` - ${entry.code.toUpperCase()}` : '';
-      return `${entry.label} - ${entry.count} - ${entry.spec.toUpperCase()}${code}`;
+      const marker = twoThreads ? ' (2 THREADS)' : '';
+      const code = showCode ? ` - ${entry.code}` : '';
+      return `${entry.label} - ${entry.count} - ${entry.spec.toUpperCase()}${marker}${code}`;
     }
 
+    const marker = twoThreads ? ' (2 threads)' : '';
     const code = showCode ? ` · ${entry.code}` : '';
-    return `${entry.label} ${entry.count} × ${entry.spec}${code}`;
+    return `${entry.label} ${entry.count} × ${entry.spec}${marker}${code}`;
   });
 }
 
 /**
- * The distinct shade codes an operation pulls — `["C9573", "WHITE"]` — in position order.
- *
- * The floor picks a cone off the rack by its code, not by ticket and brand, so the operations
- * table carries them as their own column rather than burying them in the thread summary. Two
- * positions carrying the same thread produce one code, because it is one cone to fetch; a
- * position with nothing assigned yet contributes nothing.
+ * The distinct effective colours an operation pulls — `["C9573", "WHITE"]` — in position
+ * order. The floor picks a cone off the rack by colour, not by ticket and brand, so the
+ * operations table carries them as their own column rather than burying them in the thread
+ * summary. Two positions carrying the same thread and colour produce one entry, because it
+ * is one cone to fetch; a position with nothing assigned yet contributes nothing.
  */
 export function distinctThreadCodes(
   operation: Operation,
@@ -530,6 +675,177 @@ export function formatThreadSummary(
   threads: readonly Thread[]
 ): string {
   return formatPositionSpecs(operation, machineType, threads, { upper: false }).join(' · ');
+}
+
+/**
+ * R2 — the Excel import template's `Threads` sheet label, and the one string the importer
+ * matches a sheet's thread cells against (after normalising both sides — see
+ * `operation-import.service.ts`). No thousands separator on the cone yield, unlike the thread
+ * library's duplicate-message formatting, so a sheet built from the template reads back
+ * exactly.
+ */
+export function formatThreadLabel(thread: Thread): string {
+  return `${thread.ticket} ${thread.brand} · ${thread.composition} · ${thread.coneYieldM} m`;
+}
+
+// ---------------------------------------------------------------------------
+// R5 — machine setup cones. No metres anywhere in this section.
+// ---------------------------------------------------------------------------
+
+/**
+ * SAMPLE_ROOM: one machine per machine type. The first layout an operation gives a machine
+ * type is that machine's setup; a later operation that threads the same machine type
+ * differently is a re-thread that adds only the cones the changed positions need (the slot
+ * already carrying the right thread and colour needs nothing more); an operation that
+ * returns to an earlier layout joins that earlier group and adds nothing. Totals per
+ * (thread, colour) equal the threading floor `rollUpByThread` already computes.
+ *
+ * PRODUCTION_LINE: every operation with a machine type and seam > 0 is its own row — one
+ * group per operation, not per layout, so the client can edit that operation's `machines`
+ * inline — and needs `machines` (default 1) full sets of Σ count × threadsPerPosition.
+ *
+ * Operations with seam ≤ 0 or no machine type are ignored in both modes, the same guard the
+ * threading floor uses: a machine that sews nothing is not standing on the line.
+ */
+export function machineSetup(
+  operations: readonly Operation[],
+  machineTypes: readonly MachineType[],
+  threads: readonly Thread[],
+  mode: MachineSetupMode
+): MachineSetup {
+  const machineTypeById = indexById(machineTypes);
+  const threadById = indexById(threads);
+  const ordered = [...operations].sort((a, b) => a.sequence - b.sequence);
+
+  const totals = new Map<string, MachineSetupLine>();
+  const addCones = (threadId: string, colour: string, cones: number): void => {
+    if (cones <= 0) return;
+    const thread = threadById.get(threadId);
+    if (!thread) return;
+    const key = `${threadId}|${colour}`;
+    const existing = totals.get(key);
+    if (existing) {
+      existing.cones += cones;
+    } else {
+      totals.set(key, { key, threadId, colour, brand: thread.brand, ticket: thread.ticket, cones });
+    }
+  };
+
+  const groups: MachineSetupGroup[] = [];
+
+  if (mode === 'PRODUCTION_LINE') {
+    for (const operation of ordered) {
+      const machineType = operation.machineTypeId ? machineTypeById.get(operation.machineTypeId) ?? null : null;
+      if (!machineType || !(operation.seamLengthCm > 0)) continue;
+
+      const items: MachineSetupItem[] = [];
+      for (const position of sortPositions(machineType)) {
+        const threadId = operation.threads[position.id];
+        const thread = threadId ? threadById.get(threadId) : undefined;
+        if (!threadId || !thread) continue;
+        items.push({
+          position: position.position,
+          threadId,
+          brand: thread.brand,
+          ticket: thread.ticket,
+          colour: colourAt(operation, position),
+          cones: position.count * threadsPerPosition(operation, position)
+        });
+      }
+
+      const machines =
+        Number.isInteger(operation.machines) && (operation.machines as number) >= 1
+          ? (operation.machines as number)
+          : 1;
+      const cones = items.reduce((sum, item) => sum + item.cones, 0) * machines;
+
+      groups.push({
+        machineTypeId: machineType.id,
+        machineTypeName: machineType.name,
+        machineTypeCode: machineType.code,
+        machineTypeColour: machineType.colour,
+        operationId: operation.id,
+        operationSequences: [operation.sequence],
+        machines,
+        rethread: false,
+        items,
+        cones
+      });
+
+      for (const item of items) addCones(item.threadId, item.colour, item.cones * machines);
+    }
+  } else {
+    interface MachineState {
+      /** The largest count × threadsPerPosition mounted so far, keyed by `positionId|threadId|colour`. */
+      mounted: Map<string, number>;
+      setups: Array<{ group: MachineSetupGroup; signature: string }>;
+    }
+    const byMachine = new Map<string, MachineState>();
+
+    for (const operation of ordered) {
+      const machineType = operation.machineTypeId ? machineTypeById.get(operation.machineTypeId) ?? null : null;
+      if (!machineType || !(operation.seamLengthCm > 0)) continue;
+
+      let machine = byMachine.get(machineType.id);
+      if (!machine) {
+        machine = { mounted: new Map<string, number>(), setups: [] };
+        byMachine.set(machineType.id, machine);
+      }
+
+      const added: MachineSetupItem[] = [];
+      const layout: string[] = [];
+
+      for (const position of sortPositions(machineType)) {
+        const threadId = operation.threads[position.id];
+        const thread = threadId ? threadById.get(threadId) : undefined;
+        if (!threadId || !thread) continue;
+
+        const colour = colourAt(operation, position);
+        const slotKey = `${position.id}|${threadId}|${colour}`;
+        const need = position.count * threadsPerPosition(operation, position);
+        layout.push(`${slotKey}:${need}`);
+
+        const have = machine.mounted.get(slotKey) ?? 0;
+        if (need > have) {
+          machine.mounted.set(slotKey, need);
+          added.push({
+            position: position.position,
+            threadId,
+            brand: thread.brand,
+            ticket: thread.ticket,
+            colour,
+            cones: need - have
+          });
+        }
+      }
+
+      const signature = layout.join(',');
+      const same = machine.setups.find((setup) => setup.signature === signature);
+      if (same) {
+        same.group.operationSequences.push(operation.sequence);
+      } else {
+        const group: MachineSetupGroup = {
+          machineTypeId: machineType.id,
+          machineTypeName: machineType.name,
+          machineTypeCode: machineType.code,
+          machineTypeColour: machineType.colour,
+          operationId: null,
+          operationSequences: [operation.sequence],
+          machines: 1,
+          rethread: machine.setups.length > 0,
+          items: added,
+          cones: added.reduce((sum, item) => sum + item.cones, 0)
+        };
+        machine.setups.push({ group, signature });
+        groups.push(group);
+      }
+
+      for (const item of added) addCones(item.threadId, item.colour, item.cones);
+    }
+  }
+
+  const lines = [...totals.values()].sort((a, b) => b.cones - a.cones || a.key.localeCompare(b.key));
+  return { mode, groups, lines, totalCones: lines.reduce((sum, line) => sum + line.cones, 0) };
 }
 
 // ---------------------------------------------------------------------------
@@ -564,16 +880,18 @@ export function buildCalculation(input: CalculationInput): Calculation {
 
   const threads: CalculationThread[] = scaled
     .map((line, position) => ({
+      key: line.entry.key,
       threadId: line.entry.threadId,
       brand: line.entry.thread.brand,
       ticket: line.entry.thread.ticket,
       composition: line.entry.thread.composition,
-      colour: line.entry.thread.colour,
+      colour: line.entry.colour,
       coneYieldM: line.entry.thread.coneYieldM,
       metresPerGarment: roundTo(line.entry.metresPerGarment, 2),
       metresOrder: roundTo(line.metresOrder, 2),
       metresWithWastage: roundTo(line.metresWithWastage, 2),
       rawCones: roundTo(line.rawCones, 2),
+      consumptionCones: ceilCones(line.rawCones),
       threadingCones: line.entry.threadingCones,
       cones: rounded.cones[position] ?? 0,
       consumers: line.entry.consumers.map((consumer) => ({
@@ -642,6 +960,10 @@ export function buildCalculation(input: CalculationInput): Calculation {
     canCreateOrder: operations.length > 0 && incompleteOperations.length === 0,
     incompleteOperations,
     threads,
-    operations: operationRows
+    operations: operationRows,
+    machineSetup: {
+      sampleRoom: machineSetup(operations, input.machineTypes, input.threads, 'SAMPLE_ROOM'),
+      productionLine: machineSetup(operations, input.machineTypes, input.threads, 'PRODUCTION_LINE')
+    }
   };
 }

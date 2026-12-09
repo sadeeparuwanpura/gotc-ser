@@ -47,7 +47,6 @@ function toDTO(thread: ThreadDocument, usage: ThreadUsage): ThreadDTO {
     brand: thread.brand,
     ticket: thread.ticket,
     composition: thread.composition,
-    colour: thread.colour,
     coneYieldM: thread.coneYieldM,
     unitPrice: thread.unitPrice,
     active: thread.active,
@@ -56,7 +55,7 @@ function toDTO(thread: ThreadDocument, usage: ThreadUsage): ThreadDTO {
 }
 
 export async function listThreads(query: ThreadListQuery): Promise<ThreadListResponse> {
-  const filter = searchAcross(['brand', 'composition', 'colour'], query.q);
+  const filter = searchAcross(['brand', 'composition'], query.q);
 
   const [threads, total, globalUsage, garmentUsage] = await Promise.all([
     ThreadModel.find(filter)
@@ -80,8 +79,9 @@ export async function listThreads(query: ThreadListQuery): Promise<ThreadListRes
   return { items, total, page: query.page, limit: query.limit };
 }
 
+/** R4 — one library entry per brand / ticket / composition / cone yield; colour moved to the operation. */
 async function assertNotDuplicate(
-  fields: { brand: string; ticket: number; colour: string },
+  fields: { brand: string; ticket: number; composition: string; coneYieldM: number },
   exceptId?: string
 ): Promise<void> {
   const filter: Record<string, unknown> = fields;
@@ -90,19 +90,23 @@ async function assertNotDuplicate(
   }
   if (await ThreadModel.exists(filter)) {
     throw HttpError.duplicate(
-      `${fields.ticket} ${fields.brand} in ${fields.colour} is already in the thread library.`
+      `${fields.ticket} ${fields.brand} · ${fields.composition} · ${fields.coneYieldM.toLocaleString('en-US')} m is already in the thread library.`
     );
   }
 }
 
 export async function createThread(body: CreateThreadBody): Promise<ThreadDTO> {
-  await assertNotDuplicate({ brand: body.brand, ticket: body.ticket, colour: body.colour });
+  await assertNotDuplicate({
+    brand: body.brand,
+    ticket: body.ticket,
+    composition: body.composition,
+    coneYieldM: body.coneYieldM
+  });
 
   const thread = await ThreadModel.create({
     brand: body.brand,
     ticket: body.ticket,
     composition: body.composition,
-    colour: body.colour,
     coneYieldM: body.coneYieldM,
     unitPrice: body.unitPrice ?? 0
   });
@@ -119,12 +123,14 @@ export async function updateThread(id: string, body: UpdateThreadBody): Promise<
   const identity = {
     brand: body.brand ?? thread.brand,
     ticket: body.ticket ?? thread.ticket,
-    colour: body.colour ?? thread.colour
+    composition: body.composition ?? thread.composition,
+    coneYieldM: body.coneYieldM ?? thread.coneYieldM
   };
   if (
     identity.brand !== thread.brand ||
     identity.ticket !== thread.ticket ||
-    identity.colour !== thread.colour
+    identity.composition !== thread.composition ||
+    identity.coneYieldM !== thread.coneYieldM
   ) {
     await assertNotDuplicate(identity, id);
   }
@@ -132,7 +138,6 @@ export async function updateThread(id: string, body: UpdateThreadBody): Promise<
   if (body.brand !== undefined) thread.brand = body.brand;
   if (body.ticket !== undefined) thread.ticket = body.ticket;
   if (body.composition !== undefined) thread.composition = body.composition;
-  if (body.colour !== undefined) thread.colour = body.colour;
   if (body.coneYieldM !== undefined) thread.coneYieldM = body.coneYieldM;
   if (body.unitPrice !== undefined) thread.unitPrice = body.unitPrice;
   if (body.active !== undefined) thread.active = body.active;

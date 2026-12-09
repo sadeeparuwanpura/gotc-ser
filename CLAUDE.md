@@ -63,6 +63,8 @@ Controllers never touch models directly. Services never touch `req`/`res`.
 
 ## What not to build in phase 1
 
-No PDF service (the browser prints), no file uploads, no notifications, no audit log, no
-soft-delete UI, no i18n, no mobile layout, no CI, no Docker, no deployment configuration.
+No PDF service (the browser prints), no notifications, no audit log, no soft-delete UI, no
+i18n, no mobile layout, no CI, no Docker, no deployment configuration. No file uploads to the
+server: the Excel import (CR-GOTC-01) is read in the browser and arrives as JSON rows, which
+`operation-import.service.ts` checks. `exceljs` is used only to build the template download.
 Note anything that feels missing in `NOTES.md` rather than building it unasked.

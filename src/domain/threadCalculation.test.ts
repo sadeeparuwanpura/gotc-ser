@@ -7,6 +7,8 @@ import {
   formatPositionSpecs,
   formatThreadSummary,
   isOperationComplete,
+  machineSetup,
+  operationCompleteness,
   operationMetres,
   positionMetres,
   rawConeCount,
@@ -89,30 +91,16 @@ const BT: MachineType = {
 
 const MACHINE_TYPES = [OL4, FL2, LS1, CS1, CS2, BT];
 
-const GRAMAX: Thread = {
-  id: 't1',
-  brand: 'Gramax',
-  ticket: 160,
-  composition: 'Spun polyester',
-  colour: 'White',
-  coneYieldM: 5000
-};
+// R4 removed `colour` from the thread library — colour now lives on the operation.
+const GRAMAX: Thread = { id: 't1', brand: 'Gramax', ticket: 160, composition: 'Spun polyester', coneYieldM: 5000 };
 const SURFILOR: Thread = {
   id: 't2',
   brand: 'Surfilor',
   ticket: 120,
   composition: 'Textured polyester',
-  colour: 'White',
   coneYieldM: 5000
 };
-const EPIC: Thread = {
-  id: 't3',
-  brand: 'Epic',
-  ticket: 120,
-  composition: 'Core spun poly/poly',
-  colour: 'White',
-  coneYieldM: 5000
-};
+const EPIC: Thread = { id: 't3', brand: 'Epic', ticket: 120, composition: 'Core spun poly/poly', coneYieldM: 5000 };
 
 const THREADS = [GRAMAX, SURFILOR, EPIC];
 
@@ -123,15 +111,39 @@ const cs1Threads = { 'cs1-NEEDLE': 't1', 'cs1-UPPER_LOOPER': 't1' };
 const cs2Threads = { 'cs2-NEEDLE': 't1', 'cs2-UPPER_LOOPER': 't1' };
 const btThreads = { 'bt-NEEDLE': 't3', 'bt-BOBBIN': 't3' };
 
+interface OpOptions {
+  colourCode?: string;
+  colourOverrides?: Record<string, string | undefined>;
+  threadsPerPosition?: Record<string, number | undefined>;
+  machines?: number;
+}
+
+/**
+ * Every operation gets `colourCode: 'WHITE'` by default, same as the seeded factory data —
+ * CR-GOTC-01 made colour a required part of an operation being "complete" (R4), and the
+ * twelve pinned vectors below assume every position resolves to a colour.
+ */
 function op(
   id: string,
   sequence: number,
   name: string,
   machineTypeId: string | null,
   seamLengthCm: number,
-  threads: Record<string, string | undefined>
+  threads: Record<string, string | undefined>,
+  options: OpOptions = {}
 ): Operation {
-  return { id, sequence, name, machineTypeId, seamLengthCm, threads: { ...threads } };
+  return {
+    id,
+    sequence,
+    name,
+    machineTypeId,
+    seamLengthCm,
+    threads: { ...threads },
+    colourCode: options.colourCode ?? 'WHITE',
+    colourOverrides: { ...(options.colourOverrides ?? {}) },
+    threadsPerPosition: { ...(options.threadsPerPosition ?? {}) },
+    machines: options.machines ?? 1
+  };
 }
 
 /** STY-4471 — "Men's Crew Neck T-Shirt", the seeded twelve-operation sequence. */
@@ -269,7 +281,7 @@ describe('CALCULATIONS.md test vectors', () => {
     const calculation = buildCalculation({ ...baseInput, operations: [operation] });
     expect(calculation.totalMetres).toBe(0);
     expect(calculation.totalCones).toBe(0);
-    // It is still "complete" — every position has a thread; only the length is missing.
+    // It is still "complete" — every position has a thread and a colour; only the length is missing.
     expect(calculation.operations[0]?.isComplete).toBe(true);
   });
 
@@ -346,6 +358,198 @@ describe('CALCULATIONS.md test vectors', () => {
 });
 
 // ---------------------------------------------------------------------------
+// CR-GOTC-01 — colour (R4), two threads per position (R1), machine setup (R5)
+// ---------------------------------------------------------------------------
+
+describe('CR-GOTC-01 pinned vectors', () => {
+  it('13 — positionMetres(108, 8.0, 1, 2) = 17.28', () => {
+    expect(positionMetres(108, 8.0, 1, 2)).toBeCloseTo(17.28, 10);
+  });
+
+  it('15 — the max rule: a slot with 1 thread in one operation and 2 in another keeps the larger', () => {
+    const operations = sty4471().map((operation) =>
+      operation.id === 'o12'
+        ? { ...operation, threadsPerPosition: { 'fl2-UPPER_LOOPER': 2 } }
+        : operation
+    );
+    const calculation = buildCalculation({ ...baseInput, operations });
+    const surfilor = calculation.threads.find((thread) => thread.threadId === 't2');
+    // OL-4's two looper slots (1 each) plus FL-2's upper-looper slot at its maximum
+    // across ops 2, 11 and 12 (1, 1, 2) → 1 + 1 + 2.
+    expect(surfilor?.threadingCones).toBe(4);
+  });
+
+  it('19 — the same scenario: op 12 doubles, Surfilor and the order total move, Gramax and Epic do not', () => {
+    const operations = sty4471().map((operation) =>
+      operation.id === 'o12'
+        ? { ...operation, threadsPerPosition: { 'fl2-UPPER_LOOPER': 2 } }
+        : operation
+    );
+    const calculation = buildCalculation({ ...baseInput, operations });
+
+    const surfilor = calculation.threads.find((thread) => thread.threadId === 't2');
+    expect(surfilor?.metresPerGarment).toBeCloseTo(62.56, 2);
+    expect(surfilor?.metresWithWastage).toBeCloseTo(840806.4, 1);
+    expect(surfilor?.rawCones).toBeCloseTo(168.16, 2);
+    expect(surfilor?.cones).toBe(169);
+
+    expect(calculation.totalCones).toBe(315);
+
+    const op12 = calculation.operations.find((operation) => operation.id === 'o12');
+    expect(op12?.operationMetres).toBeCloseTo(28.08, 2);
+  });
+
+  it('20 — cones per shade: overriding a looper colour on one operation splits the thread requirement', () => {
+    const operations = sty4471().map((operation) =>
+      operation.id === 'o7'
+        ? {
+            ...operation,
+            colourOverrides: { 'ol4-UPPER_LOOPER': 'C9573', 'ol4-LOWER_LOOPER': 'C9573' }
+          }
+        : operation
+    );
+    const calculation = buildCalculation({ ...baseInput, operations });
+
+    const surfilorWhite = calculation.threads.find((t) => t.threadId === 't2' && t.colour === 'WHITE');
+    const surfilorShade = calculation.threads.find((t) => t.threadId === 't2' && t.colour === 'C9573');
+    expect(surfilorWhite?.metresPerGarment).toBeCloseTo(46.96, 2);
+    expect(surfilorWhite?.cones).toBe(127);
+    expect(surfilorShade?.metresPerGarment).toBeCloseTo(6.96, 2);
+    expect(surfilorShade?.cones).toBe(19);
+
+    expect(calculation.totalCones).toBe(292);
+    expect(calculation.totalMetres).toBeCloseTo(1439047.68, 2);
+
+    const op7 = operations.find((operation) => operation.id === 'o7');
+    expect(op7).toBeDefined();
+    if (!op7) return;
+
+    expect(formatPositionSpecs(op7, OL4, THREADS, { upper: true, withCode: true })).toEqual([
+      'LOOPER - 2 - 120 SURFILOR - C9573',
+      'NEEDLE - 2 - 160 GRAMAX - WHITE'
+    ]);
+    expect(distinctThreadCodes(op7, OL4, THREADS)).toEqual(['C9573', 'WHITE']);
+  });
+
+  it('21 — an empty colour code leaves every position without a colour', () => {
+    const operation = op('o1', 1, 'Join the shoulder', 'ol4', 42, ol4Threads, { colourCode: '' });
+    const completeness = operationCompleteness(operation, OL4);
+
+    expect(completeness.positionsWithoutColour).toBe(OL4.positions.length);
+    expect(isOperationComplete(operation, OL4)).toBe(false);
+  });
+
+  // ops 1–3: OL-4 at 42/96/124 cm, loopers Surfilor, needles Gramax, all WHITE (vector 22).
+  // + op 4: CS-1 at 58 cm, needle + upper looper Gramax, WHITE (vector 22).
+  // + op 5: OL-4 at 58 cm, a different layout — a re-thread (vector 23).
+  // + ops 6–7: OL-4 at 44/108 cm, all Epic, colour C9573 — op 7 repeats op 6's layout (vector 23b).
+  function customerExampleOps(): Operation[] {
+    const base = [
+      op('g1', 1, 'Join the shoulder', 'ol4', 42, ol4Threads),
+      op('g2', 2, 'Attach sleeve to body panel', 'ol4', 96, ol4Threads),
+      op('g3', 3, 'Join side seam', 'ol4', 124, ol4Threads),
+      op('g4', 4, 'Outlining on neckband', 'cs1', 58, cs1Threads)
+    ];
+    const op5 = op(
+      'g5',
+      5,
+      'Attach the neck band',
+      'ol4',
+      58,
+      { 'ol4-NEEDLE': 't2', 'ol4-UPPER_LOOPER': 't3', 'ol4-LOWER_LOOPER': 't1' },
+      { colourOverrides: { 'ol4-UPPER_LOOPER': 'C9573' } }
+    );
+    const sharedEpicLayout = { 'ol4-NEEDLE': 't3', 'ol4-UPPER_LOOPER': 't3', 'ol4-LOWER_LOOPER': 't3' };
+    const op6 = op('g6', 6, 'Attach rib cuff', 'ol4', 44, sharedEpicLayout, { colourCode: 'C9573' });
+    const op7 = op('g7', 7, 'Attach rib hem', 'ol4', 108, sharedEpicLayout, { colourCode: 'C9573' });
+    return [...base, op5, op6, op7];
+  }
+
+  it('22 — sample room cones equal the threading floor for the customer’s example', () => {
+    const operations = customerExampleOps().slice(0, 4);
+    const setup = machineSetup(operations, MACHINE_TYPES, THREADS, 'SAMPLE_ROOM');
+
+    expect(setup.lines.map((line) => [line.brand, line.colour, line.cones])).toEqual([
+      ['Gramax', 'WHITE', 4],
+      ['Surfilor', 'WHITE', 2]
+    ]);
+    expect(setup.totalCones).toBe(6);
+
+    const calculation = buildCalculation({ ...baseInput, operations });
+    const gramax = calculation.threads.find((t) => t.threadId === 't1');
+    const surfilor = calculation.threads.find((t) => t.threadId === 't2');
+    expect(setup.totalCones).toBe((gramax?.threadingCones ?? 0) + (surfilor?.threadingCones ?? 0));
+  });
+
+  it('23 — a different layout on a repeated machine type is a re-thread that adds only the changed positions', () => {
+    const operations = customerExampleOps().slice(0, 5);
+    const setup = machineSetup(operations, MACHINE_TYPES, THREADS, 'SAMPLE_ROOM');
+
+    expect(setup.lines.find((line) => line.threadId === 't1')?.cones).toBe(5);
+    expect(setup.lines.find((line) => line.threadId === 't2')?.cones).toBe(4);
+    expect(setup.lines.find((line) => line.threadId === 't3')?.cones).toBe(1);
+    expect(setup.totalCones).toBe(10);
+
+    const rethreadGroup = setup.groups.find((group) => group.operationSequences.includes(5));
+    expect(rethreadGroup?.rethread).toBe(true);
+  });
+
+  it('23b — an operation returning to an earlier layout joins that group and adds nothing', () => {
+    const operations = customerExampleOps();
+    const setup = machineSetup(operations, MACHINE_TYPES, THREADS, 'SAMPLE_ROOM');
+
+    expect(setup.totalCones).toBe(13);
+    expect(setup.groups.map((group) => group.operationSequences)).toEqual([
+      [1, 2, 3],
+      [4],
+      [5],
+      [6, 7]
+    ]);
+  });
+
+  it('24 — production line cones are per operation, not deduped by layout', () => {
+    const operations = customerExampleOps().slice(0, 4);
+    const setup = machineSetup(operations, MACHINE_TYPES, THREADS, 'PRODUCTION_LINE');
+
+    expect(setup.groups).toHaveLength(4);
+    expect(setup.lines.find((line) => line.threadId === 't1')?.cones).toBe(8);
+    expect(setup.lines.find((line) => line.threadId === 't2')?.cones).toBe(6);
+    expect(setup.totalCones).toBe(14);
+
+    const withMachines = operations.map((operation, index) => ({
+      ...operation,
+      machines: [2, 2, 3, 1][index]
+    }));
+    const scaled = machineSetup(withMachines, MACHINE_TYPES, THREADS, 'PRODUCTION_LINE');
+    expect(scaled.totalCones).toBe(30);
+  });
+
+  it('small run — op 12 alone with the upper looper on two threads, 200 pcs', () => {
+    const op12 = op('o12', 1, 'Hemming on body', 'fl2', 108, fl2Threads, {
+      threadsPerPosition: { 'fl2-UPPER_LOOPER': 2 }
+    });
+    const calculation = buildCalculation({
+      operations: [op12],
+      machineTypes: MACHINE_TYPES,
+      threads: THREADS,
+      quantity: 200,
+      wastagePercent: 12,
+      roundingMode: 'PER_THREAD'
+    });
+
+    const surfilor = calculation.threads.find((t) => t.threadId === 't2');
+    const gramax = calculation.threads.find((t) => t.threadId === 't1');
+
+    expect(surfilor?.rawCones).toBeCloseTo(0.77, 2);
+    expect(surfilor?.threadingCones).toBe(2);
+    expect(surfilor?.cones).toBe(2);
+
+    expect(gramax?.rawCones).toBeCloseTo(0.48, 2);
+    expect(gramax?.cones).toBe(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // The string formatter — CALCULATIONS.md §Thread summary strings
 // ---------------------------------------------------------------------------
 
@@ -389,6 +593,21 @@ describe('formatPositionSpecs', () => {
     );
   });
 
+  it('keeps UPPER LOOPER and LOWER LOOPER apart when the colour differs, even on the same thread', () => {
+    const operation = op(
+      'o1',
+      1,
+      'Join the shoulder',
+      'ol4',
+      42,
+      { 'ol4-NEEDLE': 't1', 'ol4-UPPER_LOOPER': 't2', 'ol4-LOWER_LOOPER': 't2' },
+      { colourOverrides: { 'ol4-UPPER_LOOPER': 'C9573' } }
+    );
+    expect(formatThreadSummary(operation, OL4, THREADS)).toBe(
+      'UPPER LOOPER 1 × 120 Surfilor · LOWER LOOPER 1 × 120 Surfilor · NEEDLE 2 × 160 Gramax'
+    );
+  });
+
   it('shows an em dash for an unassigned position', () => {
     const operation = op('o1', 1, 'Join the shoulder', 'ol4', 42, { 'ol4-NEEDLE': 't1' });
     expect(formatThreadSummary(operation, OL4, THREADS)).toBe(
@@ -411,22 +630,75 @@ describe('formatPositionSpecs', () => {
     expect(formatPositionSpecs(bare, null, THREADS, { upper: true })).toEqual([]);
   });
 
-  it('appends the thread shade code when the breakdown sheet asks for it', () => {
-    // The operation breakdown prints the code the floor pulls a cone by. It lives on the
-    // thread's `colour` field — "C9573" for a dyed shade, "White" for stock.
-    const coded: Thread = { ...SURFILOR, id: 't9', colour: 'C9573' };
-    const operation = op('o1', 1, 'Join the shoulder', 'ol4', 42, {
-      'ol4-NEEDLE': 't1',
-      'ol4-UPPER_LOOPER': 't9',
-      'ol4-LOWER_LOOPER': 't9'
-    });
+  it('marks two threads through one position on screen and in print', () => {
+    const operation = op(
+      'o12',
+      12,
+      'Hemming on body',
+      'fl2',
+      108,
+      fl2Threads,
+      { threadsPerPosition: { 'fl2-UPPER_LOOPER': 2 } }
+    );
+    expect(formatThreadSummary(operation, FL2, THREADS)).toBe(
+      'LOOPER 1 × 120 Surfilor (2 threads) · NEEDLE 2 × 160 Gramax'
+    );
+    expect(formatPositionSpecs(operation, FL2, THREADS, { upper: true, withCode: true })).toEqual([
+      'LOOPER - 1 - 120 SURFILOR (2 THREADS) - WHITE',
+      'NEEDLE - 2 - 160 GRAMAX - WHITE'
+    ]);
+  });
 
-    expect(
-      formatPositionSpecs(operation, OL4, [...THREADS, coded], { upper: true, withCode: true })
-    ).toEqual(['LOOPER - 2 - 120 SURFILOR - C9573', 'NEEDLE - 2 - 160 GRAMAX - WHITE']);
+  it('collapses both loopers on OL-4 when one runs two threads and the other does too', () => {
+    const operation = op(
+      'o1',
+      1,
+      'Join the shoulder',
+      'ol4',
+      42,
+      ol4Threads,
+      { threadsPerPosition: { 'ol4-UPPER_LOOPER': 2, 'ol4-LOWER_LOOPER': 2 } }
+    );
+    expect(formatThreadSummary(operation, OL4, THREADS)).toBe(
+      'LOOPER 2 × 120 Surfilor (2 threads) · NEEDLE 2 × 160 Gramax'
+    );
+  });
+
+  it('keeps the loopers apart when only one of them runs two threads', () => {
+    const operation = op(
+      'o1',
+      1,
+      'Join the shoulder',
+      'ol4',
+      42,
+      ol4Threads,
+      { threadsPerPosition: { 'ol4-UPPER_LOOPER': 2 } }
+    );
+    expect(formatThreadSummary(operation, OL4, THREADS)).toBe(
+      'UPPER LOOPER 1 × 120 Surfilor (2 threads) · LOWER LOOPER 1 × 120 Surfilor · NEEDLE 2 × 160 Gramax'
+    );
+  });
+
+  it('appends the colour code when the breakdown sheet asks for it', () => {
+    // The breakdown prints the colour the floor pulls a cone by. It lives on the operation —
+    // a shared colour code, overridable per position — not on the thread library entry.
+    const operation = op(
+      'o1',
+      1,
+      'Join the shoulder',
+      'ol4',
+      42,
+      { 'ol4-NEEDLE': 't1', 'ol4-UPPER_LOOPER': 't2', 'ol4-LOWER_LOOPER': 't2' },
+      { colourOverrides: { 'ol4-UPPER_LOOPER': 'C9573', 'ol4-LOWER_LOOPER': 'C9573' } }
+    );
+
+    expect(formatPositionSpecs(operation, OL4, THREADS, { upper: true, withCode: true })).toEqual([
+      'LOOPER - 2 - 120 SURFILOR - C9573',
+      'NEEDLE - 2 - 160 GRAMAX - WHITE'
+    ]);
 
     // Without the flag the cells are byte-for-byte what the cone order already prints.
-    expect(formatPositionSpecs(operation, OL4, [...THREADS, coded], { upper: true })).toEqual([
+    expect(formatPositionSpecs(operation, OL4, THREADS, { upper: true })).toEqual([
       'LOOPER - 2 - 120 SURFILOR',
       'NEEDLE - 2 - 160 GRAMAX'
     ]);
@@ -440,21 +712,24 @@ describe('formatPositionSpecs', () => {
     ]);
   });
 
-  it('lists an operation’s shade codes once each, in position order', () => {
-    // The operations table's own column. Both loopers carry t9, so C9573 appears once — it is
-    // one cone to fetch off the rack, however many positions it feeds.
-    const coded: Thread = { ...SURFILOR, id: 't9', colour: 'C9573' };
-    const operation = op('o1', 1, 'Join the shoulder', 'ol4', 42, {
-      'ol4-NEEDLE': 't1',
-      'ol4-UPPER_LOOPER': 't9',
-      'ol4-LOWER_LOOPER': 't9'
-    });
+  it('lists an operation’s distinct colours once each, in position order', () => {
+    // The operations table's own column. Both loopers carry the same colour override, so
+    // C9573 appears once — it is one cone to fetch, however many positions it feeds.
+    const operation = op(
+      'o1',
+      1,
+      'Join the shoulder',
+      'ol4',
+      42,
+      { 'ol4-NEEDLE': 't1', 'ol4-UPPER_LOOPER': 't2', 'ol4-LOWER_LOOPER': 't2' },
+      { colourOverrides: { 'ol4-UPPER_LOOPER': 'C9573', 'ol4-LOWER_LOOPER': 'C9573' } }
+    );
 
-    expect(distinctThreadCodes(operation, OL4, [...THREADS, coded])).toEqual(['C9573', 'White']);
+    expect(distinctThreadCodes(operation, OL4, THREADS)).toEqual(['C9573', 'WHITE']);
 
     // An unassigned position contributes no code, and no machine type contributes none at all.
     const partial = op('o2', 2, 'Half filled', 'ol4', 42, { 'ol4-NEEDLE': 't1' });
-    expect(distinctThreadCodes(partial, OL4, THREADS)).toEqual(['White']);
+    expect(distinctThreadCodes(partial, OL4, THREADS)).toEqual(['WHITE']);
     expect(distinctThreadCodes(op('o3', 3, 'Unnamed', null, 0, {}), null, THREADS)).toEqual([]);
   });
 
@@ -507,6 +782,7 @@ describe('buildCalculation derived flags', () => {
     expect(surfilor?.metresWithWastage).toBeCloseTo(724684.8, 2);
     expect(surfilor?.rawCones).toBeCloseTo(144.94, 2);
     expect(surfilor?.cones).toBe(145);
+    expect(surfilor?.colour).toBe('WHITE');
 
     // PER_THREAD: the order total is the sum of the per-thread ceilings.
     const sum = calculation.threads.reduce((total, thread) => total + thread.cones, 0);
@@ -533,6 +809,13 @@ describe('buildCalculation derived flags', () => {
   it('guards a zero cone yield instead of returning Infinity', () => {
     expect(rawConeCount(1000, 0)).toBe(1000);
     expect(Number.isFinite(rawConeCount(1000, 0))).toBe(true);
+  });
+
+  it('carries both machine-setup modes, keyed the same way as the thread rollup', () => {
+    const calculation = buildCalculation({ ...baseInput, operations: sty4471() });
+    expect(calculation.machineSetup.sampleRoom.mode).toBe('SAMPLE_ROOM');
+    expect(calculation.machineSetup.productionLine.mode).toBe('PRODUCTION_LINE');
+    expect(calculation.machineSetup.sampleRoom.lines.length).toBeGreaterThan(0);
   });
 });
 
