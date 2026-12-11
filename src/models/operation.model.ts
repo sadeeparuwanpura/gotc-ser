@@ -1,4 +1,11 @@
 import { Schema, Types, model, type HydratedDocument } from 'mongoose';
+import { PLM_SPEC_FIELDS, type PlmSpecField } from '../constants/domain';
+
+/**
+ * CR-GOTC-02 R3 — the PLM's own description of the operation, kept as the PLM wrote it. No
+ * field here feeds the cone calculation; they ride along for the floor and the PLM export.
+ */
+export type OperationPlmAttrs = Record<PlmSpecField, string> & { criticalOperation: boolean };
 
 export interface OperationAttrs {
   garment: Types.ObjectId;
@@ -18,11 +25,23 @@ export interface OperationAttrs {
   /** R5 — how many machines run this operation, for PRODUCTION_LINE machine setup. */
   machines: number;
   notes: string;
+  /** CR-GOTC-02 R3 — the PLM section heading ("SLEEVE", "NECK"). `''` when there is none. */
+  section: string;
+  /** CR-GOTC-02 R3 — null unless the operation came from a PLM sheet. */
+  plm: OperationPlmAttrs | null;
   createdAt: Date;
   updatedAt: Date;
 }
 
 export type OperationDocument = HydratedDocument<OperationAttrs>;
+
+const OperationPlmSchema = new Schema<OperationPlmAttrs>(
+  {
+    ...Object.fromEntries(PLM_SPEC_FIELDS.map((field) => [field, { type: String, trim: true, default: '' }])),
+    criticalOperation: { type: Boolean, default: false }
+  },
+  { _id: false }
+);
 
 const OperationSchema = new Schema<OperationAttrs>(
   {
@@ -48,7 +67,9 @@ const OperationSchema = new Schema<OperationAttrs>(
       default: (): Map<string, number> => new Map()
     },
     machines: { type: Number, default: 1, min: 1, max: 50 },
-    notes: { type: String, trim: true, default: '' }
+    notes: { type: String, trim: true, default: '' },
+    section: { type: String, trim: true, default: '' },
+    plm: { type: OperationPlmSchema, default: null }
   },
   { timestamps: true }
 );

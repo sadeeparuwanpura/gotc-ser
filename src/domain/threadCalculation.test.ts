@@ -12,6 +12,7 @@ import {
   operationMetres,
   positionMetres,
   rawConeCount,
+  rollUpThreadStock,
   rollUpByThread,
   type MachineType,
   type Operation,
@@ -973,5 +974,51 @@ describe('threading floor', () => {
 
     // ORDER_TOTAL can pool interchangeable threads, but never below the cones on the line.
     expect(applyRounding([0.1, 0.1], 'ORDER_TOTAL', [4, 2]).totalCones).toBe(6);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// CR-GOTC-02 R2 — thread stock
+// ---------------------------------------------------------------------------
+
+describe('rollUpThreadStock', () => {
+  it('splits bought cones into in production, used and available per thread and colour', () => {
+    const rows = rollUpThreadStock([
+      // TCO-A, still in production.
+      { key: 'gramax|WHITE', coneYieldM: 5000, cones: 145, remainingCones: null },
+      // TCO-B, closed with 12 cones left on the shelf.
+      { key: 'gramax|WHITE', coneYieldM: 5000, cones: 40, remainingCones: 12 },
+      // Same thread, another shade: its own row.
+      { key: 'gramax|C9573', coneYieldM: 5000, cones: 6, remainingCones: 2.5 }
+    ]);
+
+    const white = rows.find((row) => row.key === 'gramax|WHITE');
+    expect(white).toEqual({
+      key: 'gramax|WHITE',
+      orderLines: 2,
+      conesOrdered: 185,
+      conesInProduction: 145,
+      conesUsed: 28,
+      conesAvailable: 12,
+      metresAvailable: 60000
+    });
+
+    const shade = rows.find((row) => row.key === 'gramax|C9573');
+    expect(shade?.conesAvailable).toBe(2.5);
+    expect(shade?.conesUsed).toBe(3.5);
+    expect(shade?.metresAvailable).toBe(12500);
+  });
+
+  it('never shows more on the shelf than the line bought', () => {
+    const [row] = rollUpThreadStock([{ key: 'epic|WHITE', coneYieldM: 2500, cones: 4, remainingCones: 9 }]);
+    expect(row?.conesAvailable).toBe(4);
+    expect(row?.conesUsed).toBe(0);
+  });
+
+  it('counts a fully used line as zero available, not in production', () => {
+    const [row] = rollUpThreadStock([{ key: 'epic|WHITE', coneYieldM: 2500, cones: 4, remainingCones: 0 }]);
+    expect(row?.conesInProduction).toBe(0);
+    expect(row?.conesUsed).toBe(4);
+    expect(row?.conesAvailable).toBe(0);
   });
 });

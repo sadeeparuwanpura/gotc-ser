@@ -365,3 +365,99 @@ populated positions, long thread labels) measured at ~597 bytes; 300 of them str
 about 0.17 MB, under a fifth of the cap. A sheet that did try to push past 1 MB would already
 have failed the 300-row cap first in every realistic case, since the two limits are nowhere
 near each other.
+
+---
+
+## CR-GOTC-02
+
+Three requirements from the factory, one change request:
+
+1. *"Every tab including data need delete access for admin only. Garment, cone order, thread,
+   machine type and fabric."*
+2. *"We ordered thread need library for future view. All order quantity and end of the operation
+   available thread quantity visible data sheet."*
+3. *"One PLM document export and fill data automatically"* — with the PLM operation-breakdown
+   layout supplied as "the format we need to use for upload".
+
+### R1 — deletes are Admin only
+
+- **A role check, not an eighth permission key.** `requireAdmin` (`auth.middleware.ts`) compares
+  the caller's role to `DELETE_ROLE`. A matrix key would be one checkbox on the Roles screen away
+  from "admin only" no longer being true. The client mirrors it with `useDeleteGate`.
+- **Who may delete changed; what may be deleted mostly did not.** A thread, machine type or
+  fabric still in use is refused with `IN_USE`, admin or not: deleting one would orphan the
+  operations or garments that point at it and silently change their cone counts.
+- **Two rules were relaxed, because they existed to stop the wrong person, not to protect data:**
+  a cone order can now be deleted at any status (it was Draft only), and deleting a garment now
+  takes its operations and *every* one of its orders, in one transaction (it used to refuse while
+  any order was past Draft). The client says what goes with it before it asks, including that an
+  Ordered or Completed order's cones leave the thread stock register.
+- Deleting an operation is unchanged (`operations`): it is editing a breakdown, not one of the
+  five tabs.
+
+### R2 — the thread stock register
+
+Read as: a library of every thread that has been **bought**, how much of it, and how much was
+**left at the end** of each production run, so a future order can see it.
+
+- **`Completed` follows `Ordered`.** "Production complete" on an Ordered order records the cones
+  left per order line (`remainingCones`) and who counted them. A count can be corrected later
+  (`PATCH /orders/:id/remaining`) without reopening the order. Counts may be fractional — a
+  part-used cone is counted as part — and can never exceed the line's own cones.
+- **Nothing is stored for the register.** `GET /thread-stock` derives it from the order
+  snapshots on every read, so it can never disagree with the sheets those orders printed. The
+  sums live in `rollUpThreadStock` (`domain/threadCalculation.ts`), with their own tests.
+- **"Available at end" is a sum of counts, not a live inventory.** GOTC does not yet record
+  left-over cones being *issued* to a later style, so available stock only grows (or shrinks
+  when an order is deleted or recounted). Worth a ticket when the stores want GOTC to be the
+  stock book: an "issue from stock" movement against a new order would close the loop.
+- **Metres available** is `cones left × cone yield`, an upper bound: a part-used cone is
+  counted, not weighed.
+
+### R3 — the PLM operation breakdown, in and out
+
+Read as both directions, since the request says "export" and supplies an upload format: the
+PLM export is uploaded as it is and fills the operations; and GOTC exports a garment's
+operations back out in the same layout.
+
+**Import** (`plm-import.service.ts`). Same contract as the GOTC template import — the browser
+sends cell text matched to columns by header, the server decides, a dry run never writes, a
+commit is all-or-nothing. What differs:
+
+- **Sections.** A row with text in the first column and nothing else is a heading ("SLEEVE").
+  The PLM restarts its sequence under each heading; GOTC numbers the whole breakdown 1..n in
+  sheet order and keeps the heading on each operation as `section`. A bare number with nothing
+  beside it (the PLM leaves unused numbered rows) is skipped silently.
+- **Rows that sew nothing** — machine code MANUAL, IRON…, PRESS…, HAND…, FUSING…, or none —
+  use no thread, so they are left out and listed in the preview. They never block. A new
+  non-sewing code goes on `NON_SEWING_CODE` in the service.
+- **An unknown machine code blocks the sheet.** The machine type decides every position and
+  consumption ratio; nothing sensible can be guessed. The preview names the code so it can be
+  added under Machine types once — every later sheet then imports. Codes match exactly (case
+  ignored): `2FLCB-L` is not `2FLCB`.
+- **Three thread columns, five positions.** Needle → NEEDLE. The PLM's "bobbin" thread is the
+  under thread → BOBBIN, else LOWER_LOOPER. Its "spreader" thread is the cover thread →
+  SPREADER, else UPPER_LOOPER, else a still-free LOWER_LOOPER (how the factory writes a DNCS).
+  A thread with no position left on the machine is reported, not used.
+- **Thread text is matched without guessing** (`matchPlmThread`): the exact GOTC label; else a
+  bare ticket when exactly one thread has it; else the library brand inside the text (spacing
+  and punctuation ignored, so "SEAM SOFT 160" finds Seamsoft), narrowed by any ticket in it —
+  "TEX 27" is a size, not a ticket. A ticket the library does not stock for that brand is a
+  miss: "ASTRA 90" never becomes Astra 120. A miss leaves the position unassigned and is listed
+  in the preview; the rest of the sheet still imports. **Not built:** a per-thread list of PLM
+  aliases ("GRAMEX HL" → Gramax). Today the fix is to name the library brand the way the PLM
+  spells it.
+- **No seam length, no colour in the PLM.** The cone calculation needs both. A sheet-wide colour
+  code is entered on the import panel; an optional `Colour Code` column overrides it per row, and
+  an optional `Seam Length (cm)` column fills seam lengths. Without one, operations import at
+  seam length 0 — which orders no thread — and the preview says so.
+- **The rest of the PLM row is kept as text** on `operation.plm` (stitch count, needle, foot,
+  attachment …) and shown in the operation's thread panel. `Comment` becomes the operation's
+  notes. GOTC does no arithmetic on any of it; `Machine Conversion` is stored, not used.
+
+**Export** (`plm-export.service.ts`). The same columns, a heading row per section, sequence
+restarting under each. A thread column holds the exact GOTC label of the assigned thread, so
+the export re-imports to the same assignments (pinned in `cr02.test.ts`); an unassigned
+position keeps the PLM's original text. Rows the import left out (pressing, finishing) were
+never operations in GOTC, so they are not in the export. **Not built:** editing an operation's
+section on screen — it comes from the sheet.

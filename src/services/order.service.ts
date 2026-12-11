@@ -21,7 +21,13 @@ import { escapeRegex } from '../utils/regex';
 import { withTransaction, sessionOption } from '../utils/transaction';
 import { buildOrderRows, calculateFromContext, loadContext } from './calculation.service';
 import type { AuthContext } from '../types/express';
-import type { CreateOrderBody, OrderListQuery, TransitionBody } from '../schemas/order.schema';
+import type {
+  CreateOrderBody,
+  OrderListQuery,
+  RemainingBody,
+  TransitionBody
+} from '../schemas/order.schema';
+import { roundTo } from '../domain/threadCalculation';
 
 function toListItem(order: ConeOrderDocument): OrderListItem {
   return {
@@ -41,6 +47,8 @@ function toListItem(order: ConeOrderDocument): OrderListItem {
     createdAt: order.createdAt.toISOString(),
     approvedByName: order.approvedByName,
     approvedAt: order.approvedAt ? order.approvedAt.toISOString() : null,
+    completedByName: order.completedByName ?? null,
+    completedAt: order.completedAt ? order.completedAt.toISOString() : null,
     note: order.note
   };
 }
@@ -60,7 +68,8 @@ export function toOrderDTO(order: ConeOrderDocument): OrderDTO {
       metresWithWastage: line.metresWithWastage,
       rawCones: line.rawCones,
       threadingCones: line.threadingCones ?? 0,
-      cones: line.cones
+      cones: line.cones,
+      remainingCones: line.remainingCones ?? null
     })),
     rows: order.rows.map((row) => ({
       sequence: row.sequence,
@@ -270,13 +279,89 @@ export async function placeOrder(
   return toOrderDTO(order);
 }
 
-export async function deleteOrder(id: string): Promise<void> {
+/**
+ * CR-GOTC-02 R2 — writes a count onto every line. Every line must be counted exactly once,
+ * and no line can have more left than it bought. Validated in full before anything is set,
+ * so a refused count never leaves half the lines changed.
+ */
+function applyRemaining(order: ConeOrderDocument, body: RemainingBody): void {
+  const counted = new Map<string, number>();
+  for (const entry of body.lines) {
+    const key = `${entry.threadId}|${entry.colour}`;
+    if (counted.has(key)) {
+      throw HttpError.validation('Each thread on the order can only be counted once.');
+    }
+    counted.set(key, entry.cones);
+  }
+
+  const keyOf = (line: ConeOrderDocument['lines'][number]): string =>
+    `${line.thread.toString()}|${line.colour.trim().toUpperCase()}`;
+  const label = (line: ConeOrderDocument['lines'][number]): string =>
+    `${line.ticket} ${line.brand}${line.colour ? ` ${line.colour}` : ''}`;
+
+  const known = new Set(order.lines.map(keyOf));
+  for (const key of counted.keys()) {
+    if (!known.has(key)) {
+      throw HttpError.validation(`That thread is not on ${order.code}.`, { key });
+    }
+  }
+
+  for (const line of order.lines) {
+    const cones = counted.get(keyOf(line));
+    if (cones === undefined) {
+      throw HttpError.validation(`Enter the cones left for ${label(line)}.`);
+    }
+    if (cones > line.cones) {
+      throw HttpError.validation(
+        `${label(line)}: cones left cannot be more than the ${line.cones} ordered.`
+      );
+    }
+  }
+
+  for (const line of order.lines) {
+    line.remainingCones = roundTo(counted.get(keyOf(line)) ?? 0, 2);
+  }
+  order.markModified('lines');
+  if (body.note !== undefined) order.note = body.note;
+}
+
+/** Ordered → Completed: production has closed and the left-over cones are counted. */
+export async function completeOrder(
+  id: string,
+  actor: AuthContext,
+  body: RemainingBody
+): Promise<OrderDTO> {
   const order = await requireOrder(id);
-  if (order.status !== 'Draft') {
+  assertTransition(order, 'Completed');
+  applyRemaining(order, body);
+  order.status = 'Completed';
+  order.completedBy = new Types.ObjectId(actor.userId);
+  order.completedByName = actor.name;
+  order.completedAt = new Date();
+  await order.save();
+  return toOrderDTO(order);
+}
+
+/** Corrects the count on an order that is already completed. Its completion record stands. */
+export async function updateRemaining(id: string, body: RemainingBody): Promise<OrderDTO> {
+  const order = await requireOrder(id);
+  if (order.status !== 'Completed') {
     throw HttpError.invalidTransition(
-      `${order.code} is ${order.status.toLowerCase()}. Only a draft order can be deleted.`,
+      `${order.code} is ${order.status.toLowerCase()}. Cones left are counted when production is complete.`,
       { from: order.status }
     );
   }
+  applyRemaining(order, body);
+  await order.save();
+  return toOrderDTO(order);
+}
+
+/**
+ * CR-GOTC-02 R1 — Admin only (the route guard decides who), and at any status. Deleting an
+ * Ordered or Completed order also takes its cones out of the thread stock register; that is
+ * the admin's call, and the client says so before it asks.
+ */
+export async function deleteOrder(id: string): Promise<void> {
+  const order = await requireOrder(id);
   await order.deleteOne();
 }

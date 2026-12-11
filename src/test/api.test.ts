@@ -270,7 +270,11 @@ describe('phase 5 — master data', () => {
         .expect(201)
     );
     expect(created.usedOn).toEqual([]);
-    await fabricTech.delete(`/api/fabrics/${created.id}`).expect(204);
+
+    // CR-GOTC-02 R1 — `fabrics` lets a fabric technician create and edit, not delete.
+    const refused = await fabricTech.delete(`/api/fabrics/${created.id}`).expect(403);
+    expect(body<ErrorBody>(refused).error.message).toBe('Only an admin can delete this.');
+    await admin.delete(`/api/fabrics/${created.id}`).expect(204);
   });
 
   it('refuses a duplicate fabric name', async () => {
@@ -827,9 +831,9 @@ describe('phase 7 — cone orders', () => {
     expect(placed.status).toBe('Ordered');
     expect(placed.note).toBe('Placed with Coats on 13 Aug 2026.');
 
-    // An order that has been placed cannot be deleted.
-    const deleted = await projectManager.delete(`/api/orders/${pending.id}`).expect(409);
-    expect(body<ErrorBody>(deleted).error.code).toBe('INVALID_TRANSITION');
+    // CR-GOTC-02 R1 — deleting is Admin only: `orders` no longer lets a project manager.
+    const deleted = await projectManager.delete(`/api/orders/${pending.id}`).expect(403);
+    expect(body<ErrorBody>(deleted).error.code).toBe('FORBIDDEN');
   });
 
   it('freezes the order: editing the garment afterwards changes nothing', async () => {
@@ -863,9 +867,13 @@ describe('phase 7 — cone orders', () => {
     expect(after.rows).toEqual(before.rows);
   });
 
-  it('refuses to delete a garment that carries a non-draft order', async () => {
-    const response = await admin.delete(`/api/garments/${styleId['STY-4471']}`).expect(409);
-    expect(body<ErrorBody>(response).error.code).toBe('IN_USE');
+  it('refuses to let anyone but an admin delete a garment', async () => {
+    // CR-GOTC-02 R1 — `info` creates and edits a style; it no longer deletes one. The admin's
+    // cascade (orders included) is covered in cr02.test.ts on a style of its own.
+    for (const agent of [garmentTech, projectManager, fabricTech]) {
+      const response = await agent.delete(`/api/garments/${styleId['STY-4471']}`).expect(403);
+      expect(body<ErrorBody>(response).error.code).toBe('FORBIDDEN');
+    }
   });
 });
 

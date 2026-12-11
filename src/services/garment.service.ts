@@ -222,7 +222,10 @@ async function copyOperations(
     colourOverrides: new Map(operation.colourOverrides),
     threadsPerPosition: new Map(operation.threadsPerPosition),
     machines: operation.machines,
-    notes: operation.notes
+    notes: operation.notes,
+    section: operation.section ?? '',
+    // A plain copy, so the two styles' PLM specs are independent documents.
+    plm: operation.plm ? { ...operation.toObject().plm } : null
   }));
 
   await OperationModel.insertMany(copies, sessionOption(session));
@@ -412,20 +415,14 @@ export async function duplicateGarment(
   });
 }
 
+/**
+ * CR-GOTC-02 R1 — Admin only (the route guard decides who). Deletes the style, its
+ * operations and **every** cone order raised from it, whatever their status, in one
+ * transaction. It used to refuse while any order was past Draft; with deletes now an admin's
+ * decision, the client lists the orders that go with the style before it asks for it.
+ */
 export async function deleteGarment(id: string): Promise<void> {
   const garment = await requireGarment(id);
-
-  const blocking = await ConeOrderModel.find({ garment: garment._id, status: { $ne: 'Draft' } })
-    .select('code status')
-    .sort({ code: 1 });
-
-  if (blocking.length > 0) {
-    const codes = blocking.map((order) => order.code);
-    throw HttpError.inUse(
-      `${garment.styleNumber} has ${codes.length} cone order${codes.length === 1 ? '' : 's'} on record (${codes.join(', ')}). Only a style whose orders are all drafts can be deleted.`,
-      { codes }
-    );
-  }
 
   await withTransaction(async (session) => {
     await OperationModel.deleteMany({ garment: garment._id }, sessionOption(session));

@@ -13,6 +13,7 @@ import type {
   GarmentStatus,
   OrderStatus,
   PermissionMap,
+  PlmSpecField,
   PositionName,
   Role,
   RoundingMode
@@ -249,7 +250,14 @@ export interface OperationDTO {
   threadCodes: string[];
   /** The machine type's positions inlined, so the expanded panel needs no extra call. */
   positions: OperationPositionDTO[];
+  /** CR-GOTC-02 R3 — the PLM section heading ("SLEEVE"). `''` when the operation has none. */
+  section: string;
+  /** CR-GOTC-02 R3 — the PLM spec as the PLM wrote it. Null unless imported from a PLM sheet. */
+  plm: OperationPlmDTO | null;
 }
+
+/** Text fields exactly as the PLM sheet carried them. GOTC does no arithmetic on any of them. */
+export type OperationPlmDTO = Record<PlmSpecField, string> & { criticalOperation: boolean };
 
 // --- operations import (CR-GOTC-01 R2) ---------------------------------------
 
@@ -278,6 +286,47 @@ export interface ImportReport {
   imported: number;
 }
 
+// --- PLM import (CR-GOTC-02 R3) ----------------------------------------------
+
+export interface PlmImportSummary extends ImportSummary {
+  /** Section heading rows found ("SLEEVE", "NECK" …). */
+  sections: number;
+  /** Rows that sew nothing — MANUAL, IRON-ST, no machine code — and are left out. */
+  skipped: number;
+  /** Operations that will import with a seam length of 0 — the PLM sheet carries none. */
+  withoutSeamLength: number;
+}
+
+/** A row that describes no sewing, so it carries no thread and is not imported. */
+export interface PlmSkippedRow {
+  row: number;
+  section: string;
+  name: string;
+  machineCode: string;
+}
+
+/** One distinct thread text the library could not resolve, and every row that used it. */
+export interface PlmUnmatchedThread {
+  text: string;
+  rows: number[];
+}
+
+/**
+ * `problems` block the import (nothing is saved while there is one); `warnings`,
+ * `skipped` and `unmatchedThreads` do not — they describe what the import will leave for a
+ * person to finish on the operations table.
+ */
+export interface PlmImportReport {
+  ok: boolean;
+  problems: ImportProblem[];
+  warnings: ImportProblem[];
+  summary: PlmImportSummary;
+  sections: string[];
+  skipped: PlmSkippedRow[];
+  unmatchedThreads: PlmUnmatchedThread[];
+  imported: number;
+}
+
 // --- cone orders ------------------------------------------------------------
 
 export interface OrderLineDTO {
@@ -294,6 +343,8 @@ export interface OrderLineDTO {
   /** Cones that must stand on the line at once — one per position slot. */
   threadingCones: number;
   cones: number;
+  /** CR-GOTC-02 R2 — counted when production closed. Null until the order is completed. */
+  remainingCones: number | null;
 }
 
 export interface OrderRowDTO {
@@ -320,6 +371,9 @@ export interface OrderListItem {
   createdAt: string;
   approvedByName: string | null;
   approvedAt: string | null;
+  /** CR-GOTC-02 R2 — set together when production closes. */
+  completedByName: string | null;
+  completedAt: string | null;
   note: string;
 }
 
@@ -341,6 +395,65 @@ export interface OrderListResponse {
   counts: OrderStatusCounts;
   /** Feeds the printed register header. */
   totals: { cones: number; orders: number };
+}
+
+// --- thread stock (CR-GOTC-02 R2) --------------------------------------------
+
+/** One order line behind a thread stock row. */
+export interface ThreadStockOrderRef {
+  orderId: string;
+  code: string;
+  styleNumber: string;
+  garmentName: string;
+  status: OrderStatus;
+  /** The order's creation date — the register's own "date" for it. */
+  orderedAt: string;
+  cones: number;
+  /** Null while production is still running. */
+  remainingCones: number | null;
+  completedAt: string | null;
+}
+
+/**
+ * Every cone bought of one (thread, colour), across every Ordered and Completed order — and
+ * how many were left on the shelf when each run's production closed.
+ */
+export interface ThreadStockRow {
+  /** `${threadId}|${colour}`, the same pair every other roll-up groups by. */
+  key: string;
+  threadId: string;
+  brand: string;
+  ticket: number;
+  composition: string;
+  colour: string;
+  coneYieldM: number;
+  orderCount: number;
+  conesOrdered: number;
+  /** On orders whose production has not closed yet — not counted. */
+  conesInProduction: number;
+  /** Bought on completed orders and not left over. */
+  conesUsed: number;
+  /** Left over at the end of production, across every completed order. */
+  conesAvailable: number;
+  /** conesAvailable × cone yield — an upper bound, since a part-used cone holds less. */
+  metresAvailable: number;
+  lastOrderedAt: string;
+  /** Newest first. */
+  orders: ThreadStockOrderRef[];
+}
+
+export interface ThreadStockTotals {
+  threads: number;
+  orders: number;
+  conesOrdered: number;
+  conesInProduction: number;
+  conesUsed: number;
+  conesAvailable: number;
+}
+
+export interface ThreadStockResponse extends Paginated<ThreadStockRow> {
+  /** Across the whole filter, not the page. */
+  totals: ThreadStockTotals;
 }
 
 // --- health -----------------------------------------------------------------

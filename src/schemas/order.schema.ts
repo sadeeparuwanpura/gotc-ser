@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ORDER_STATUSES, ROUNDING_MODES } from '../constants/domain';
-import { objectIdSchema } from './common.schema';
+import { objectIdSchema, requiredNumber } from './common.schema';
 
 export const createOrderBodySchema = z.object({
   garmentId: objectIdSchema,
@@ -30,3 +30,24 @@ export const transitionBodySchema = z
 export type CreateOrderBody = z.infer<typeof createOrderBodySchema>;
 export type OrderListQuery = z.infer<typeof orderListQuerySchema>;
 export type TransitionBody = z.infer<typeof transitionBodySchema>;
+
+/**
+ * CR-GOTC-02 R2 — the cones left on the shelf when production closes, one entry per order
+ * line. A line is named by its snapshot pair (thread id + colour), the same key the sheet's
+ * purchase summary groups by. Fractions are allowed: a part-used cone is counted as part.
+ */
+const remainingLineSchema = z.object({
+  threadId: objectIdSchema,
+  colour: z.string().trim().toUpperCase(),
+  cones: requiredNumber('Cones left must be a number of 0 or more.').min(
+    0,
+    'Cones left must be a number of 0 or more.'
+  )
+});
+
+export const remainingBodySchema = z.object({
+  lines: z.array(remainingLineSchema).min(1, 'Enter the cones left for every thread on the order.'),
+  note: z.string().trim().max(500).optional()
+});
+
+export type RemainingBody = z.infer<typeof remainingBodySchema>;

@@ -23,6 +23,11 @@ export interface OrderLineAttrs {
   /** Cones that must stand on the line at once — one per position slot. */
   threadingCones: number;
   cones: number;
+  /**
+   * CR-GOTC-02 R2 — cones of this line counted on the shelf when production closed. Null
+   * until the order is completed. May be fractional: a part-used cone is counted as part.
+   */
+  remainingCones: number | null;
 }
 
 export interface ConeOrderAttrs {
@@ -44,6 +49,10 @@ export interface ConeOrderAttrs {
   approvedBy: Types.ObjectId | null;
   approvedByName: string | null;
   approvedAt: Date | null;
+  /** CR-GOTC-02 R2 — who closed production and counted the left-over cones, and when. */
+  completedBy: Types.ObjectId | null;
+  completedByName: string | null;
+  completedAt: Date | null;
   note: string;
   createdAt: Date;
   updatedAt: Date;
@@ -65,7 +74,8 @@ const OrderLineSchema = new Schema<OrderLineAttrs>(
     rawCones: { type: Number, required: true },
     // Older orders predate the threading floor, so this is not required on read.
     threadingCones: { type: Number, default: 0 },
-    cones: { type: Number, required: true }
+    cones: { type: Number, required: true },
+    remainingCones: { type: Number, default: null, min: 0 }
   },
   { _id: false }
 );
@@ -102,6 +112,9 @@ const ConeOrderSchema = new Schema<ConeOrderAttrs>(
     approvedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     approvedByName: { type: String, default: null },
     approvedAt: { type: Date, default: null },
+    completedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    completedByName: { type: String, default: null },
+    completedAt: { type: Date, default: null },
     note: { type: String, default: '' }
   },
   { timestamps: true }

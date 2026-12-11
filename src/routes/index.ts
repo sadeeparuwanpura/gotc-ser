@@ -6,6 +6,7 @@ import { rolePermissionRouter, userRouter } from './user.routes';
 import { fabricRouter, machineTypeRouter, threadRouter } from './master-data.routes';
 import { garmentRouter, operationRouter } from './garment.routes';
 import { orderRouter } from './order.routes';
+import { threadStockRouter } from './thread-stock.routes';
 
 export const apiRouter = Router();
 
@@ -25,3 +26,4 @@ apiRouter.use('/fabrics', requireAuth, fabricRouter);
 apiRouter.use('/garments', requireAuth, garmentRouter);
 apiRouter.use('/operations', requireAuth, operationRouter);
 apiRouter.use('/orders', requireAuth, orderRouter);
+apiRouter.use('/thread-stock', requireAuth, threadStockRouter);

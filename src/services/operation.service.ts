@@ -17,7 +17,8 @@ import {
   type MachineType as DomainMachineType,
   type Thread as DomainThread
 } from '../domain/threadCalculation';
-import type { OperationDTO } from '../dto/api-types';
+import type { OperationDTO, OperationPlmDTO } from '../dto/api-types';
+import { PLM_SPEC_FIELDS, type PlmSpecField } from '../constants/domain';
 import { HttpError } from '../utils/http-error';
 import { sessionOption, withTransaction } from '../utils/transaction';
 import { loadMasterData, toDomainOperation } from './calculation.service';
@@ -95,8 +96,20 @@ function toDTO(operation: OperationDocument, master: MasterData): OperationDTO {
         ),
         mountedCones: position.count * tpp
       };
-    })
+    }),
+    section: operation.section ?? '',
+    plm: toPlmDTO(operation)
   };
+}
+
+/** CR-GOTC-02 R3 — the PLM spec as stored, field by field so the DTO never leaks Mongoose. */
+function toPlmDTO(operation: OperationDocument): OperationPlmDTO | null {
+  const plm = operation.plm;
+  if (!plm) return null;
+  const fields = Object.fromEntries(
+    PLM_SPEC_FIELDS.map((field) => [field, plm[field] ?? ''])
+  ) as Record<PlmSpecField, string>;
+  return { ...fields, criticalOperation: Boolean(plm.criticalOperation) };
 }
 
 async function requireGarmentId(garmentId: string): Promise<Types.ObjectId> {

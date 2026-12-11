@@ -2,17 +2,20 @@ import { idParamSchema } from '../schemas/common.schema';
 import {
   createOrderBodySchema,
   orderListQuerySchema,
+  remainingBodySchema,
   transitionBodySchema
 } from '../schemas/order.schema';
 import {
   approveOrder,
+  completeOrder,
   createOrder,
   deleteOrder,
   getOrder,
   listOrders,
   placeOrder,
   rejectOrder,
-  submitOrder
+  submitOrder,
+  updateRemaining
 } from '../services/order.service';
 import { asyncHandler } from '../utils/async-handler';
 import { authContext } from '../middleware/auth.middleware';
@@ -58,4 +61,16 @@ export const removeOrder = asyncHandler(async (req, res) => {
   const { id } = idParamSchema.parse(req.params);
   await deleteOrder(id);
   res.status(204).send();
+});
+
+export const postComplete = asyncHandler(async (req, res) => {
+  const { id } = idParamSchema.parse(req.params);
+  const body = remainingBodySchema.parse(req.body);
+  res.status(200).json(await completeOrder(id, authContext(req), body));
+});
+
+export const patchRemaining = asyncHandler(async (req, res) => {
+  const { id } = idParamSchema.parse(req.params);
+  const body = remainingBodySchema.parse(req.body);
+  res.status(200).json(await updateRemaining(id, body));
 });

@@ -118,7 +118,7 @@ its notice strips, so the copy is verbatim from the design spec.
 | `FORBIDDEN` | 403 | signed in, but the role lacks that write permission |
 | `NOT_FOUND` | 404 | unknown id or unknown route |
 | `VALIDATION_FAILED` | 422 | zod or Mongoose validation; `details.issues` lists the fields |
-| `IN_USE` | 409 | deleting a fabric, thread, machine type or garment still referenced |
+| `IN_USE` | 409 | deleting a fabric, thread or machine type still referenced |
 | `DUPLICATE` | 409 | style number, fabric name, email, machine code, thread identity |
 | `INVALID_TRANSITION` | 409 | an order status move that is not on the allowed path |
 | `LAST_ADMIN` | 409 | removing or demoting the last active admin |
@@ -142,23 +142,43 @@ Base path `/api`. Everything except `/api/health` and `/api/auth/*` needs the se
 | `POST`/`PATCH`/`DELETE` | `/users`, `/users/:id`, `/role-permissions/:role` | `users` |
 | `GET` | `/threads?garmentId=` | signed in |
 | `POST` | `/threads` | `master` **or** `operations` (inline creation) |
-| `PATCH`/`DELETE` | `/threads/:id` | `master` |
+| `PATCH` | `/threads/:id` | `master` |
 | `GET` | `/machine-types` | signed in |
-| `POST`/`PATCH`/`DELETE` | `/machine-types…`, `/machine-types/:id/positions/:positionId` | `master` |
+| `POST`/`PATCH` | `/machine-types…`, `/machine-types/:id/positions/:positionId` | `master` |
 | `GET` | `/fabrics` | signed in |
-| `POST`/`PATCH`/`DELETE` | `/fabrics…` | `fabrics` |
+| `POST`/`PATCH` | `/fabrics…` | `fabrics` |
 | `GET` | `/garments` · `/garments/next-style-number` · `/garments/:id` | signed in |
-| `POST`/`PATCH`/`DELETE` | `/garments…`, `/garments/:id/duplicate` | `info` |
+| `POST`/`PATCH` | `/garments…`, `/garments/:id/duplicate` | `info` |
+| `DELETE` | `/garments/:id` · `/orders/:id` · `/threads/:id` · `/machine-types/:id` · `/fabrics/:id` | **Admin role only** (CR-GOTC-02) |
 | `GET` | `/garments/:id/calculation?quantity=&wastagePercent=&roundingMode=` | signed in |
 | `GET` | `/garments/:id/operations` | signed in |
 | `POST` | `/garments/:id/operations` | `operations` |
 | `GET` | `/garments/:id/operations/template` | signed in |
 | `POST` | `/garments/:id/operations/import` | `operations` |
+| `POST` | `/garments/:id/operations/import-plm` | `operations` |
+| `GET` | `/garments/:id/operations/plm-export` | signed in |
 | `PATCH` | `/garments/:id/operations/order` | `operations` |
 | `PATCH`/`DELETE` | `/operations/:id`, `/operations/:id/threads` | `operations` |
 | `GET` | `/orders?status=&q=&page=&limit=` · `/orders/:id` | signed in |
-| `POST`/`DELETE` | `/orders`, `/orders/:id`, `/orders/:id/submit` | `orders` |
+| `POST` | `/orders`, `/orders/:id/submit` | `orders` |
 | `POST` | `/orders/:id/approve` · `/reject` · `/place` | `approve` |
+| `POST` | `/orders/:id/complete` | `orders` |
+| `PATCH` | `/orders/:id/remaining` | `orders` |
+| `GET` | `/thread-stock?q=&page=&limit=` | signed in |
+
+**Deletes are Admin only (CR-GOTC-02 R1).** Not a permission key: `requireAdmin` checks the role,
+so no cell on the Roles screen can grant it. A non-admin gets `403 FORBIDDEN`, "Only an admin can
+delete this." The `IN_USE` refusals still apply to an admin — a thread, machine type or fabric in
+use stays. A cone order can be deleted at any status, and deleting a garment takes its operations
+and **every** one of its orders with it.
+
+`POST /orders/:id/complete` moves an `Ordered` order to `Completed` and records the cones left
+when production closed: `{ lines: [{ threadId, colour, cones }], note? }`, one entry per order
+line, `0 ≤ cones ≤` that line's cones (fractions allowed — a part-used cone). `PATCH
+/orders/:id/remaining` takes the same body to correct the count on a `Completed` order.
+`GET /thread-stock` derives the stock register from every `Ordered` and `Completed` order, per
+(thread, colour): cones ordered, in production, used, available at the end, and the orders
+behind each line. See `NOTES.md` §CR-GOTC-02.
 
 `PATCH /operations/:id` also takes `colourCode?: string` (`''` clears it) and `machines?: number`
 (integer 1–50, for PRODUCTION_LINE machine setup). Changing `machineTypeId` clears `threads`,
@@ -226,6 +246,19 @@ already exists.
 
 See `NOTES.md` §CR-GOTC-01 for the full rationale, the pinned test vectors and the thread
 migration this shipped with.
+
+### CR-GOTC-02 — admin-only deletes, thread stock, PLM import and export
+
+- **R1** — see the endpoint table: every delete on the five data tabs is Admin only.
+- **R2** — an order gains a `Completed` status after `Ordered`. Completing it records the cones
+  left per line (`remainingCones`), and `GET /thread-stock` sums the register:
+  `conesAvailable = Σ remaining` over completed orders, `conesInProduction = Σ cones` over
+  ordered ones, `conesUsed = Σ (cones − remaining)`. The sums are `rollUpThreadStock` in
+  `domain/threadCalculation.ts`.
+- **R3** — `POST /garments/:id/operations/import-plm` reads the factory's PLM
+  operation-breakdown export (columns in `PLM_COLUMNS`, `constants/domain.ts`); `GET
+  .../plm-export` writes the operations back in that layout. Operations gain `section` (the
+  PLM's heading, "SLEEVE") and `plm` (its spec text, null for non-PLM operations).
 
 ---
 

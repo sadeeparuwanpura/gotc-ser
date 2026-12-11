@@ -1,6 +1,6 @@
 import { Types, type ClientSession } from 'mongoose';
 import { GarmentModel } from '../models/garment.model';
-import { OperationModel } from '../models/operation.model';
+import { OperationModel, type OperationPlmAttrs } from '../models/operation.model';
 import { MachineTypeModel } from '../models/machine-type.model';
 import { ThreadModel } from '../models/thread.model';
 import {
@@ -23,8 +23,8 @@ import { sessionOption, withTransaction } from '../utils/transaction';
  * same way whether the caller is a dry run or a real commit.
  */
 
-const COLOUR_REGEX = /^[A-Z0-9 -]{0,20}$/;
-const COLOUR_MESSAGE = 'Colour must be letters, numbers, spaces or hyphens, up to 20 characters.';
+export const COLOUR_REGEX = /^[A-Z0-9 -]{0,20}$/;
+export const COLOUR_MESSAGE = 'Colour must be letters, numbers, spaces or hyphens, up to 20 characters.';
 
 /** Template column order (left to right) — also the order problems are reported within a row. */
 const POSITION_ORDER: readonly PositionName[] = ['NEEDLE', 'UPPER_LOOPER', 'LOWER_LOOPER', 'SPREADER', 'BOBBIN'];
@@ -37,7 +37,7 @@ const POSITION_COLUMN_PREFIX: Readonly<Record<PositionName, string>> = {
   BOBBIN: 'Bobbin'
 };
 
-interface Master {
+export interface Master {
   machineTypes: DomainMachineType[];
   threads: DomainThread[];
 }
@@ -47,7 +47,7 @@ interface Master {
  * that does not exist at all, because neither one is offered on the template's own sheets.
  * Mirrors `calculation.service.ts`'s `loadMasterData`, filtered.
  */
-async function loadActiveMaster(): Promise<Master> {
+export async function loadActiveMaster(): Promise<Master> {
   const [machineTypes, threads] = await Promise.all([
     MachineTypeModel.find({ active: true }),
     ThreadModel.find({ active: true })
@@ -76,7 +76,7 @@ async function loadActiveMaster(): Promise<Master> {
   };
 }
 
-function findMachineType(value: string, machineTypes: readonly DomainMachineType[]): DomainMachineType | undefined {
+export function findMachineType(value: string, machineTypes: readonly DomainMachineType[]): DomainMachineType | undefined {
   const needle = value.trim().toLowerCase();
   return machineTypes.find(
     (machineType) => machineType.code.toLowerCase() === needle || machineType.name.toLowerCase() === needle
@@ -93,12 +93,12 @@ function normaliseThreadLabel(value: string): string {
     .replace(/\s+/g, ' ');
 }
 
-function findThread(value: string, threads: readonly DomainThread[]): DomainThread | undefined {
+export function findThread(value: string, threads: readonly DomainThread[]): DomainThread | undefined {
   const needle = normaliseThreadLabel(value);
   return threads.find((thread) => normaliseThreadLabel(formatThreadLabel(thread)) === needle);
 }
 
-interface BuiltRow {
+export interface BuiltRow {
   sequence: number;
   name: string;
   machineType: DomainMachineType | null;
@@ -108,9 +108,12 @@ interface BuiltRow {
   threadsPerPosition: Record<string, number>;
   threads: Record<string, string>;
   notes: string;
+  /** CR-GOTC-02 R3 — only the PLM import sets these; the GOTC template has no such columns. */
+  section?: string;
+  plm?: OperationPlmAttrs | null;
 }
 
-function toDomainOperation(excelRow: number, built: BuiltRow): DomainOperation {
+export function toDomainOperation(excelRow: number, built: BuiltRow): DomainOperation {
   return {
     id: String(excelRow),
     sequence: built.sequence,
@@ -314,7 +317,7 @@ function validateSheet(rows: readonly ImportRow[], master: Master): ValidatedShe
   };
 }
 
-async function requireGarmentId(garmentId: string): Promise<Types.ObjectId> {
+export async function requireGarmentId(garmentId: string): Promise<Types.ObjectId> {
   const garment = await GarmentModel.findById(garmentId).select('_id');
   if (!garment) {
     throw HttpError.notFound('That garment does not exist.');
@@ -324,7 +327,7 @@ async function requireGarmentId(garmentId: string): Promise<Types.ObjectId> {
 
 /** Deletes everything first (`replace`) or reads the current tail (`append`), then inserts
  *  the sheet in Seq order. One transaction — see `operation.service.ts`'s `renumber`. */
-async function writeOperations(
+export async function writeOperations(
   garmentId: Types.ObjectId,
   mode: ImportOperationsBody['mode'],
   ordered: readonly { built: BuiltRow }[],
@@ -355,7 +358,9 @@ async function writeOperations(
       Object.entries(built.threads).map(([positionId, threadId]) => [positionId, new Types.ObjectId(threadId)])
     ),
     machines: 1,
-    notes: built.notes
+    notes: built.notes,
+    section: built.section ?? '',
+    plm: built.plm ?? null
   }));
 
   await OperationModel.insertMany(documents, sessionOption(session));

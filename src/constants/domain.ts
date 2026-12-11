@@ -33,6 +33,13 @@ export const DEFAULT_PERMISSIONS: Readonly<Record<Role, PermissionMap>> = {
   PROJECT_MANAGER: { info: false, fabrics: false, operations: false, master: false, orders: true, approve: true, users: false }
 };
 
+/**
+ * CR-GOTC-02 R1 — deleting a garment, cone order, thread, machine type or fabric belongs to
+ * this role alone. Deliberately **not** a cell in the permission matrix: the matrix is editable
+ * on the Roles screen, and "admin only" would then be one checkbox away from not being true.
+ */
+export const DELETE_ROLE: Role = 'ADMIN';
+
 export const ALL_PERMISSIONS_GRANTED: PermissionMap = {
   info: true,
   fabrics: true,
@@ -69,8 +76,22 @@ export const POSITION_LABELS: Readonly<Record<PositionName, string>> = {
 export const GARMENT_STATUSES = ['Draft', 'In development', 'Approved'] as const;
 export type GarmentStatus = (typeof GARMENT_STATUSES)[number];
 
-export const ORDER_STATUSES = ['Draft', 'Pending approval', 'Approved', 'Ordered', 'Rejected'] as const;
+export const ORDER_STATUSES = [
+  'Draft',
+  'Pending approval',
+  'Approved',
+  'Ordered',
+  'Completed',
+  'Rejected'
+] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+/**
+ * CR-GOTC-02 R2 — the orders whose cones were actually bought, and so feed the thread stock
+ * register. `Completed` is an `Ordered` order whose production has closed and whose left-over
+ * cones have been counted.
+ */
+export const STOCK_STATUSES: readonly OrderStatus[] = ['Ordered', 'Completed'];
 
 export const ROUNDING_MODES = ['PER_THREAD', 'PER_THREAD_PLUS_SAFETY', 'ORDER_TOTAL'] as const;
 export type RoundingMode = (typeof ROUNDING_MODES)[number];
@@ -80,7 +101,8 @@ export const ORDER_TRANSITIONS: Readonly<Record<OrderStatus, readonly OrderStatu
   Draft: ['Pending approval', 'Approved', 'Rejected'],
   'Pending approval': ['Approved', 'Rejected'],
   Approved: ['Ordered'],
-  Ordered: [],
+  Ordered: ['Completed'],
+  Completed: [],
   Rejected: []
 };
 
@@ -100,3 +122,69 @@ export const CONE_ORDER_CODE_PREFIX = 'TCO-';
 /** Ticket is inverse weight — a higher ticket is a finer thread. */
 export const TICKET_MIN = 8;
 export const TICKET_MAX = 400;
+
+/**
+ * CR-GOTC-02 R3 — the factory's PLM operation-breakdown export, column by column, in the
+ * order the PLM writes them. The header text is the PLM's own; the import matches it loosely
+ * (case, spacing and punctuation ignored) and the export writes it back exactly.
+ *
+ * The last two are GOTC's additions: the PLM has no seam length and no colour, and the cone
+ * calculation needs both. They are optional on import and always written on export, so a
+ * sheet exported from GOTC re-imports with nothing lost.
+ */
+export const PLM_COLUMNS = [
+  { key: 'sequence', header: 'Sequence Number' },
+  { key: 'description', header: 'Operation Description' },
+  { key: 'machineCode', header: 'Machine Code' },
+  { key: 'machineConversion', header: 'Machine Conversion' },
+  { key: 'stitchCount', header: 'Stitch Count' },
+  { key: 'stitchCountUom', header: 'Stitch Count UOM' },
+  { key: 'needleType', header: 'Needle Type' },
+  { key: 'needleSize', header: 'Needle Size' },
+  { key: 'needleThread', header: 'Needle Thread - Size/Type' },
+  { key: 'bobbinThread', header: 'Bobbin Thread - Size/Type' },
+  { key: 'spreaderThread', header: 'Spreader Thread - Size/Type' },
+  { key: 'cutAllowance', header: 'Cut Allowance' },
+  { key: 'seamFinishWidth', header: 'Seam Finish Width' },
+  { key: 'seamAllowance', header: 'Seam Allowance' },
+  { key: 'footSize', header: 'Foot Size' },
+  { key: 'footPressure', header: 'Foot Pressure' },
+  { key: 'trims', header: 'Trims' },
+  { key: 'feedDogHeight', header: 'Feed Dog Height' },
+  { key: 'threadTension', header: 'Thread Tension' },
+  { key: 'bindingFolderType', header: 'Binding Folder Type' },
+  { key: 'attachment', header: 'Attachment' },
+  { key: 'comment', header: 'Comment' },
+  { key: 'criticalOperation', header: 'Is Critical Operation' },
+  { key: 'seamLengthCm', header: 'Seam Length (cm)' },
+  { key: 'colourCode', header: 'Colour Code' }
+] as const;
+export type PlmColumnKey = (typeof PLM_COLUMNS)[number]['key'];
+
+/**
+ * The PLM spec fields an operation keeps as text, exactly as the PLM wrote them. GOTC does no
+ * arithmetic on any of them — they travel with the operation so the floor can read them and
+ * the PLM export can write them back.
+ */
+export const PLM_SPEC_FIELDS = [
+  'machineCode',
+  'machineConversion',
+  'stitchCount',
+  'stitchCountUom',
+  'needleType',
+  'needleSize',
+  'needleThread',
+  'bobbinThread',
+  'spreaderThread',
+  'cutAllowance',
+  'seamFinishWidth',
+  'seamAllowance',
+  'footSize',
+  'footPressure',
+  'trims',
+  'feedDogHeight',
+  'threadTension',
+  'bindingFolderType',
+  'attachment'
+] as const satisfies readonly PlmColumnKey[];
+export type PlmSpecField = (typeof PLM_SPEC_FIELDS)[number];

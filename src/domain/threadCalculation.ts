@@ -967,3 +967,82 @@ export function buildCalculation(input: CalculationInput): Calculation {
     }
   };
 }
+
+// ---------------------------------------------------------------------------
+// CR-GOTC-02 R2 — thread stock: what was bought, and what was left at the end
+// ---------------------------------------------------------------------------
+
+/** One cone-order line that was actually bought — an Ordered or Completed order. */
+export interface StockEntry {
+  /** `${threadId}|${colour}` — the same pair every other roll-up groups by. */
+  key: string;
+  coneYieldM: number;
+  /** Cones bought on this line (the snapshot's `cones`). */
+  cones: number;
+  /** Cones counted on the shelf when production closed; null while production runs. */
+  remainingCones: number | null;
+}
+
+export interface StockTotals {
+  key: string;
+  orderLines: number;
+  conesOrdered: number;
+  /** Bought on orders whose production has not closed — nobody has counted them yet. */
+  conesInProduction: number;
+  /** Bought on closed orders and not left over. */
+  conesUsed: number;
+  /** Left over at the end of production, across every closed order. */
+  conesAvailable: number;
+  /**
+   * `conesAvailable × coneYieldM`, line by line (a thread's yield can differ between two
+   * snapshots). An upper bound: a part-used cone is counted as a fraction, not measured.
+   */
+  metresAvailable: number;
+}
+
+/**
+ * Sums the stock register per (thread, colour). A line with no count yet is still in
+ * production: its cones are bought but neither used nor available. A count larger than the
+ * line bought is clamped — the service refuses one on the way in, this keeps an old or
+ * hand-edited record from showing more cones on the shelf than were ever ordered.
+ */
+export function rollUpThreadStock(entries: readonly StockEntry[]): StockTotals[] {
+  const byKey = new Map<string, StockTotals>();
+
+  for (const entry of entries) {
+    const totals = byKey.get(entry.key) ?? {
+      key: entry.key,
+      orderLines: 0,
+      conesOrdered: 0,
+      conesInProduction: 0,
+      conesUsed: 0,
+      conesAvailable: 0,
+      metresAvailable: 0
+    };
+
+    const cones = Number.isFinite(entry.cones) && entry.cones > 0 ? entry.cones : 0;
+    totals.orderLines += 1;
+    totals.conesOrdered += cones;
+
+    if (entry.remainingCones === null || !Number.isFinite(entry.remainingCones)) {
+      totals.conesInProduction += cones;
+    } else {
+      const left = Math.min(Math.max(entry.remainingCones, 0), cones);
+      totals.conesAvailable += left;
+      totals.conesUsed += cones - left;
+      totals.metresAvailable += left * (Number.isFinite(entry.coneYieldM) ? entry.coneYieldM : 0);
+    }
+
+    byKey.set(entry.key, totals);
+  }
+
+  // Counts can be fractional (2.5 cones left), so every sum is rounded for transport only.
+  return [...byKey.values()].map((totals) => ({
+    ...totals,
+    conesOrdered: roundTo(totals.conesOrdered, 2),
+    conesInProduction: roundTo(totals.conesInProduction, 2),
+    conesUsed: roundTo(totals.conesUsed, 2),
+    conesAvailable: roundTo(totals.conesAvailable, 2),
+    metresAvailable: roundTo(totals.metresAvailable, 2)
+  }));
+}

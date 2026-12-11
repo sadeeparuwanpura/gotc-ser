@@ -4,7 +4,7 @@ import { verifySessionToken } from '../services/token.service';
 import { getPermissions } from '../services/role-permission.service';
 import { UserModel } from '../models/user.model';
 import { env } from '../config/env';
-import type { Permission } from '../constants/domain';
+import { DELETE_ROLE, type Permission } from '../constants/domain';
 import type { AuthContext } from '../types/express';
 import { asyncHandler } from '../utils/async-handler';
 
@@ -83,3 +83,18 @@ export function requireAnyPermission(...permissions: Permission[]): RequestHandl
     );
   };
 }
+
+/**
+ * CR-GOTC-02 R1 — deleting a garment, cone order, thread, machine type or fabric is Admin only.
+ * A role check rather than a permission key: no cell on the Roles screen can grant it, so
+ * "admin only" cannot be switched off by accident. The integrity refusals (IN_USE) still apply
+ * to an admin — this guard decides *who* may delete, the services decide *what* may go.
+ */
+export const requireAdmin: RequestHandler = (req, _res, next) => {
+  const auth = authContext(req);
+  if (auth.role !== DELETE_ROLE) {
+    next(HttpError.forbidden('Only an admin can delete this.', { role: auth.role }));
+    return;
+  }
+  next();
+};
