@@ -13,6 +13,7 @@ import {
   positionMetres,
   rawConeCount,
   rollUpThreadStock,
+  splitLineCount,
   rollUpByThread,
   type MachineType,
   type Operation,
@@ -1013,6 +1014,14 @@ describe('rollUpThreadStock', () => {
     const [row] = rollUpThreadStock([{ key: 'epic|WHITE', coneYieldM: 2500, cones: 4, remainingCones: 9 }]);
     expect(row?.conesAvailable).toBe(4);
     expect(row?.conesUsed).toBe(0);
+  });
+
+  it('splits a line count either way round, inside what the line bought', () => {
+    expect(splitLineCount(7, { remainingCones: 2.5 })).toEqual({ remainingCones: 2.5, usedCones: 4.5 });
+    expect(splitLineCount(7, { usedCones: 4.5 })).toEqual({ remainingCones: 2.5, usedCones: 4.5 });
+    // Never more left than bought, never less than nothing.
+    expect(splitLineCount(7, { remainingCones: 9 })).toEqual({ remainingCones: 7, usedCones: 0 });
+    expect(splitLineCount(7, { usedCones: 9 })).toEqual({ remainingCones: 0, usedCones: 7 });
   });
 
   it('counts a fully used line as zero available, not in production', () => {

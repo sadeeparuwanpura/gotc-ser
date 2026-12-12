@@ -1,6 +1,7 @@
 import { idParamSchema } from '../schemas/common.schema';
 import {
   createOrderBodySchema,
+  lineCountBodySchema,
   orderListQuerySchema,
   remainingBodySchema,
   transitionBodySchema
@@ -8,6 +9,7 @@ import {
 import {
   approveOrder,
   completeOrder,
+  countOrderLine,
   createOrder,
   deleteOrder,
   getOrder,
@@ -67,6 +69,12 @@ export const postComplete = asyncHandler(async (req, res) => {
   const { id } = idParamSchema.parse(req.params);
   const body = remainingBodySchema.parse(req.body);
   res.status(200).json(await completeOrder(id, authContext(req), body));
+});
+
+export const patchLineCount = asyncHandler(async (req, res) => {
+  const { id } = idParamSchema.parse(req.params);
+  const body = lineCountBodySchema.parse(req.body);
+  res.status(200).json(await countOrderLine(id, authContext(req), body));
 });
 
 export const patchRemaining = asyncHandler(async (req, res) => {

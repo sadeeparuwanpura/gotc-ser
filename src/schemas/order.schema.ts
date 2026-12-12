@@ -51,3 +51,20 @@ export const remainingBodySchema = z.object({
 });
 
 export type RemainingBody = z.infer<typeof remainingBodySchema>;
+
+/**
+ * CR-GOTC-02 R2 — one order line counted from the thread stock screen, given either as cones
+ * left or as cones used (the other follows from what the line bought). Exactly one of the two.
+ */
+export const lineCountBodySchema = z
+  .object({
+    threadId: objectIdSchema,
+    colour: z.string().trim().toUpperCase(),
+    remainingCones: z.coerce.number().min(0, 'Cones left must be a number of 0 or more.').optional(),
+    usedCones: z.coerce.number().min(0, 'Cones used must be a number of 0 or more.').optional()
+  })
+  .refine((body) => (body.remainingCones === undefined) !== (body.usedCones === undefined), {
+    message: 'Enter either the cones used or the cones left.'
+  });
+
+export type LineCountBody = z.infer<typeof lineCountBodySchema>;

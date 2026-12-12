@@ -347,6 +347,86 @@ describe('CR-GOTC-02 R2 — completing production and the thread stock', () => {
     const searched = body<ThreadStockResponse>(await admin.get('/api/thread-stock?q=CR2-STK-1').expect(200));
     expect(searched.items.map((item) => item.key)).toContain(`${stockThread.id}|WHITE`);
     expect(searched.totals.conesAvailable).toBeGreaterThanOrEqual(3);
+
+    // Each order line carries its own split, from the domain module.
+    const completedRef = row.orders.find((ref) => ref.status === 'Completed');
+    expect(completedRef?.usedCones).toBe(completedCones - 3);
+    expect(row.orders.find((ref) => ref.status === 'Ordered')?.usedCones).toBeNull();
+  });
+
+  it('counts one line at a time from the stock screen, as used or as left', async () => {
+    // Two lines on one order: the needle on the stock thread, the bobbin on Astra.
+    const garment = await createFixtureGarment('CR2-STK-3');
+    const operation = body<OperationDTO>(
+      await admin
+        .post(`/api/garments/${garment.id}/operations`)
+        .send({ name: 'Tack label', machineTypeId: snls.id, seamLengthCm: 40 })
+        .expect(201)
+    );
+    await admin.patch(`/api/operations/${operation.id}`).send({ colourCode: 'NAVY' }).expect(200);
+    const astra = threadsByBrand.get('Astra');
+    if (!astra) throw new Error('The fixture has no Astra thread.');
+    for (const position of operation.positions) {
+      await admin
+        .patch(`/api/operations/${operation.id}/threads`)
+        .send({ positionId: position.id, threadId: position.position === 'NEEDLE' ? stockThread.id : astra.id })
+        .expect(200);
+    }
+    const order = await placedOrder(garment.id, 20000);
+    expect(order.lines).toHaveLength(2);
+    const needle = order.lines.find((line) => line.threadId === stockThread.id);
+    const bobbin = order.lines.find((line) => line.threadId === astra.id);
+    if (!needle || !bobbin) throw new Error('The fixture order is missing a line.');
+
+    const path = `/api/orders/${order.id}/line-count`;
+    await garmentTech.patch(path).send({ threadId: needle.threadId, colour: 'NAVY', usedCones: 1 }).expect(403);
+
+    const both = await projectManager
+      .patch(path)
+      .send({ threadId: needle.threadId, colour: 'NAVY', usedCones: 1, remainingCones: 1 })
+      .expect(422);
+    expect(body<ErrorBody>(both).error.code).toBe('VALIDATION_FAILED');
+
+    const tooMany = await projectManager
+      .patch(path)
+      .send({ threadId: needle.threadId, colour: 'NAVY', usedCones: needle.cones + 1 })
+      .expect(422);
+    expect(body<ErrorBody>(tooMany).error.message).toBe(
+      `80 Stockline NAVY: cones used cannot be more than the ${needle.cones} ordered.`
+    );
+
+    // Counted as used: the left-over follows. One line counted is not production complete.
+    const first = body<OrderDTO>(
+      await projectManager
+        .patch(path)
+        .send({ threadId: needle.threadId, colour: 'navy', usedCones: needle.cones - 2 })
+        .expect(200)
+    );
+    expect(first.status).toBe('Ordered');
+    expect(first.lines.find((line) => line.threadId === stockThread.id)?.remainingCones).toBe(2);
+
+    // The last line counted completes the order, with the same record "Production complete" writes.
+    const last = body<OrderDTO>(
+      await projectManager
+        .patch(path)
+        .send({ threadId: bobbin.threadId, colour: 'NAVY', remainingCones: 1 })
+        .expect(200)
+    );
+    expect(last.status).toBe('Completed');
+    expect(last.completedByName).toBe('K. Aluthge');
+
+    // Still correctable once completed, and refused before the cones are bought.
+    await projectManager
+      .patch(path)
+      .send({ threadId: bobbin.threadId, colour: 'NAVY', usedCones: 0 })
+      .expect(200);
+    const pending = body<OrderDTO>(
+      await projectManager.post('/api/orders').send({ garmentId: garment.id }).expect(201)
+    );
+    await projectManager
+      .patch(`/api/orders/${pending.id}/line-count`)
+      .send({ threadId: needle.threadId, colour: 'NAVY', usedCones: 0 })
+      .expect(409);
   });
 });
 

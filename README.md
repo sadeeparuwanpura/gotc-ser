@@ -164,6 +164,7 @@ Base path `/api`. Everything except `/api/health` and `/api/auth/*` needs the se
 | `POST` | `/orders/:id/approve` · `/reject` · `/place` | `approve` |
 | `POST` | `/orders/:id/complete` | `orders` |
 | `PATCH` | `/orders/:id/remaining` | `orders` |
+| `PATCH` | `/orders/:id/line-count` | `orders` |
 | `GET` | `/thread-stock?q=&page=&limit=` | signed in |
 
 **Deletes are Admin only (CR-GOTC-02 R1).** Not a permission key: `requireAdmin` checks the role,
@@ -176,6 +177,11 @@ and **every** one of its orders with it.
 when production closed: `{ lines: [{ threadId, colour, cones }], note? }`, one entry per order
 line, `0 ≤ cones ≤` that line's cones (fractions allowed — a part-used cone). `PATCH
 /orders/:id/remaining` takes the same body to correct the count on a `Completed` order.
+`PATCH /orders/:id/line-count` counts **one** line from the thread stock screen:
+`{ threadId, colour, usedCones }` or `{ threadId, colour, remainingCones }` — exactly one; the
+other follows from the line's cones (`splitLineCount`, domain module). It works on an `Ordered`
+or `Completed` order, and when the last uncounted line of an `Ordered` order is counted the
+order moves to `Completed` with the same completion record.
 `GET /thread-stock` derives the stock register from every `Ordered` and `Completed` order, per
 (thread, colour): cones ordered, in production, used, available at the end, and the orders
 behind each line. See `NOTES.md` §CR-GOTC-02.

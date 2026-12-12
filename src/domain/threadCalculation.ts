@@ -1001,6 +1001,21 @@ export interface StockTotals {
 }
 
 /**
+ * One order line's count, either way round: a line is `cones` bought, split into what was used
+ * and what was left. The count is clamped into `0..cones` — the service refuses an
+ * out-of-range count on the way in; this keeps an old or hand-edited record honest.
+ */
+export function splitLineCount(
+  cones: number,
+  count: { remainingCones: number } | { usedCones: number }
+): { remainingCones: number; usedCones: number } {
+  const bought = Number.isFinite(cones) && cones > 0 ? cones : 0;
+  const clamp = (value: number): number => Math.min(Math.max(Number.isFinite(value) ? value : 0, 0), bought);
+  const remaining = 'remainingCones' in count ? clamp(count.remainingCones) : clamp(bought - count.usedCones);
+  return { remainingCones: roundTo(remaining, 2), usedCones: roundTo(bought - remaining, 2) };
+}
+
+/**
  * Sums the stock register per (thread, colour). A line with no count yet is still in
  * production: its cones are bought but neither used nor available. A count larger than the
  * line bought is clamped — the service refuses one on the way in, this keeps an old or
@@ -1027,10 +1042,11 @@ export function rollUpThreadStock(entries: readonly StockEntry[]): StockTotals[]
     if (entry.remainingCones === null || !Number.isFinite(entry.remainingCones)) {
       totals.conesInProduction += cones;
     } else {
-      const left = Math.min(Math.max(entry.remainingCones, 0), cones);
-      totals.conesAvailable += left;
-      totals.conesUsed += cones - left;
-      totals.metresAvailable += left * (Number.isFinite(entry.coneYieldM) ? entry.coneYieldM : 0);
+      const split = splitLineCount(cones, { remainingCones: entry.remainingCones });
+      totals.conesAvailable += split.remainingCones;
+      totals.conesUsed += split.usedCones;
+      totals.metresAvailable +=
+        split.remainingCones * (Number.isFinite(entry.coneYieldM) ? entry.coneYieldM : 0);
     }
 
     byKey.set(entry.key, totals);

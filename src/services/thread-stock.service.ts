@@ -1,6 +1,11 @@
 import { STOCK_STATUSES } from '../constants/domain';
 import { ConeOrderModel } from '../models/cone-order.model';
-import { rollUpThreadStock, roundTo, type StockEntry } from '../domain/threadCalculation';
+import {
+  rollUpThreadStock,
+  roundTo,
+  splitLineCount,
+  type StockEntry
+} from '../domain/threadCalculation';
 import type {
   ThreadStockOrderRef,
   ThreadStockResponse,
@@ -63,6 +68,9 @@ export async function listThreadStock(query: ListQuery): Promise<ThreadStockResp
         });
       }
 
+      const counted = line.remainingCones === null || line.remainingCones === undefined
+        ? null
+        : splitLineCount(line.cones, { remainingCones: line.remainingCones });
       const list = refs.get(key) ?? [];
       list.push({
         orderId: order._id.toHexString(),
@@ -72,7 +80,8 @@ export async function listThreadStock(query: ListQuery): Promise<ThreadStockResp
         status: order.status,
         orderedAt: order.createdAt.toISOString(),
         cones: line.cones,
-        remainingCones: line.remainingCones ?? null,
+        remainingCones: counted?.remainingCones ?? null,
+        usedCones: counted?.usedCones ?? null,
         completedAt: order.completedAt ? order.completedAt.toISOString() : null
       });
       refs.set(key, list);

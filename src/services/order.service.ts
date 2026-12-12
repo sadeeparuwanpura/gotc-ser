@@ -2,6 +2,7 @@ import { Types, type FilterQuery } from 'mongoose';
 import {
   ORDER_STATUSES,
   ORDER_TRANSITIONS,
+  STOCK_STATUSES,
   type OrderStatus
 } from '../constants/domain';
 import {
@@ -23,11 +24,12 @@ import { buildOrderRows, calculateFromContext, loadContext } from './calculation
 import type { AuthContext } from '../types/express';
 import type {
   CreateOrderBody,
+  LineCountBody,
   OrderListQuery,
   RemainingBody,
   TransitionBody
 } from '../schemas/order.schema';
-import { roundTo } from '../domain/threadCalculation';
+import { roundTo, splitLineCount } from '../domain/threadCalculation';
 
 function toListItem(order: ConeOrderDocument): OrderListItem {
   return {
@@ -352,6 +354,62 @@ export async function updateRemaining(id: string, body: RemainingBody): Promise<
     );
   }
   applyRemaining(order, body);
+  await order.save();
+  return toOrderDTO(order);
+}
+
+/**
+ * CR-GOTC-02 R2 — counts one line, from the thread stock screen, as cones left or cones used.
+ * Allowed once the cones are bought (Ordered or Completed). When the last uncounted line of an
+ * Ordered order is counted, production is over for that order and it becomes Completed —
+ * the same record "Production complete" on the order writes.
+ */
+export async function countOrderLine(
+  id: string,
+  actor: AuthContext,
+  body: LineCountBody
+): Promise<OrderDTO> {
+  const order = await requireOrder(id);
+  if (!STOCK_STATUSES.includes(order.status)) {
+    throw HttpError.invalidTransition(
+      `${order.code} is ${order.status.toLowerCase()}. Cones are counted once the order is placed.`,
+      { from: order.status }
+    );
+  }
+
+  const line = order.lines.find(
+    (candidate) =>
+      candidate.thread.toString() === body.threadId &&
+      candidate.colour.trim().toUpperCase() === body.colour
+  );
+  if (!line) {
+    throw HttpError.validation(`That thread is not on ${order.code}.`);
+  }
+
+  const label = `${line.ticket} ${line.brand}${line.colour ? ` ${line.colour}` : ''}`;
+  if (body.remainingCones !== undefined && body.remainingCones > line.cones) {
+    throw HttpError.validation(`${label}: cones left cannot be more than the ${line.cones} ordered.`);
+  }
+  if (body.usedCones !== undefined && body.usedCones > line.cones) {
+    throw HttpError.validation(`${label}: cones used cannot be more than the ${line.cones} ordered.`);
+  }
+
+  line.remainingCones = splitLineCount(
+    line.cones,
+    body.remainingCones !== undefined
+      ? { remainingCones: body.remainingCones }
+      : { usedCones: body.usedCones ?? 0 }
+  ).remainingCones;
+  order.markModified('lines');
+
+  const allCounted = order.lines.every((entry) => entry.remainingCones !== null && entry.remainingCones !== undefined);
+  if (order.status === 'Ordered' && allCounted) {
+    order.status = 'Completed';
+    order.completedBy = new Types.ObjectId(actor.userId);
+    order.completedByName = actor.name;
+    order.completedAt = new Date();
+  }
+
   await order.save();
   return toOrderDTO(order);
 }

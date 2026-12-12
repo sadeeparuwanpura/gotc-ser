@@ -413,6 +413,12 @@ Read as: a library of every thread that has been **bought**, how much of it, and
   stock book: an "issue from stock" movement against a new order would close the loop.
 - **Metres available** is `cones left × cone yield`, an upper bound: a part-used cone is
   counted, not weighed.
+- **Counting from the stock screen** (factory feedback, 11 Dec): the register needed its own
+  way in — "there is no option to fill used and available at end". `PATCH
+  /orders/:id/line-count` counts one order line at a time, as cones **used** or cones **left**,
+  whichever the store knows; `splitLineCount` works out the other so the client never subtracts
+  cones. An Ordered order completes itself when its last line is counted, so "Production
+  complete" on the order and counting line by line on the stock screen end in the same place.
 
 ### R3 — the PLM operation breakdown, in and out
 

@@ -409,8 +409,10 @@ export interface ThreadStockOrderRef {
   /** The order's creation date — the register's own "date" for it. */
   orderedAt: string;
   cones: number;
-  /** Null while production is still running. */
+  /** Null while this line is still in production — not counted yet. */
   remainingCones: number | null;
+  /** cones − remainingCones, from the domain module. Null with it. */
+  usedCones: number | null;
   completedAt: string | null;
 }
 
