@@ -118,12 +118,12 @@ its notice strips, so the copy is verbatim from the design spec.
 | `FORBIDDEN` | 403 | signed in, but the role lacks that write permission |
 | `NOT_FOUND` | 404 | unknown id or unknown route |
 | `VALIDATION_FAILED` | 422 | zod or Mongoose validation; `details.issues` lists the fields |
-| `IN_USE` | 409 | deleting a fabric, thread or machine type still referenced |
-| `DUPLICATE` | 409 | style number, fabric name, email, machine code, thread identity |
+| `IN_USE` | 409 | deleting a fabric, thread, machine type or Tex count still referenced |
+| `DUPLICATE` | 409 | style number, fabric name, email, machine code, thread identity, Tex size |
 | `INVALID_TRANSITION` | 409 | an order status move that is not on the allowed path |
 | `LAST_ADMIN` | 409 | removing or demoting the last active admin |
 | `ADMIN_PERMISSIONS_FIXED` | 409 | any write to the ADMIN permission row |
-| `INCOMPLETE_OPERATIONS` | 409 | creating a cone order with an unassigned position |
+| `NOTHING_TO_ORDER` | 409 | creating a cone order when no operation carries a thread with a seam length yet (CR-GOTC-03 — replaces `INCOMPLETE_OPERATIONS`) |
 | `INTERNAL` | 500 | anything unhandled |
 
 ---
@@ -143,13 +143,15 @@ Base path `/api`. Everything except `/api/health` and `/api/auth/*` needs the se
 | `GET` | `/threads?garmentId=` | signed in |
 | `POST` | `/threads` | `master` **or** `operations` (inline creation) |
 | `PATCH` | `/threads/:id` | `master` |
+| `GET` | `/tex-counts?q=&page=&limit=` | signed in |
+| `POST`/`PATCH` | `/tex-counts`, `/tex-counts/:id` | `master` |
 | `GET` | `/machine-types` | signed in |
 | `POST`/`PATCH` | `/machine-types…`, `/machine-types/:id/positions/:positionId` | `master` |
 | `GET` | `/fabrics` | signed in |
 | `POST`/`PATCH` | `/fabrics…` | `fabrics` |
 | `GET` | `/garments` · `/garments/next-style-number` · `/garments/:id` | signed in |
 | `POST`/`PATCH` | `/garments…`, `/garments/:id/duplicate` | `info` |
-| `DELETE` | `/garments/:id` · `/orders/:id` · `/threads/:id` · `/machine-types/:id` · `/fabrics/:id` | **Admin role only** (CR-GOTC-02) |
+| `DELETE` | `/garments/:id` · `/orders/:id` · `/threads/:id` · `/machine-types/:id` · `/fabrics/:id` · `/tex-counts/:id` | **Admin role only** (CR-GOTC-02) |
 | `GET` | `/garments/:id/calculation?quantity=&wastagePercent=&roundingMode=` | signed in |
 | `GET` | `/garments/:id/operations` | signed in |
 | `POST` | `/garments/:id/operations` | `operations` |
@@ -222,8 +224,8 @@ Rounding modes: `PER_THREAD` (default, `ceil` per thread, sum) · `PER_THREAD_PL
 order creation, stored on the order and printed on the sheet.
 
 **Cone orders are snapshots.** `POST /orders` freezes identity, quantity, wastage, rounding
-mode, `rows`, `lines` and totals. Editing the garment afterwards never changes an order that
-already exists.
+mode, `rows`, `lines`, totals and — since CR-GOTC-03 — `incompleteOperations`. Editing the
+garment afterwards never changes an order that already exists.
 
 ### CR-GOTC-01 — colour, two threads per position, machine setup
 
@@ -266,6 +268,24 @@ migration this shipped with.
   .../plm-export` writes the operations back in that layout. Operations gain `section` (the
   PLM's heading, "SLEEVE") and `plm` (its spec text, null for non-PLM operations).
 
+### CR-GOTC-03 — Tex counts, and cone orders from the data entered so far
+
+- **R1** — a Tex counts tab: `/tex-counts` is master data (`{ tex, description }`, `tex` a
+  whole number 1–1000, unique). A thread points at one through `texCountId` (null = not set);
+  `ThreadDTO` carries `texCountId` and `tex`. Tex flows, untouched by any arithmetic, onto
+  `CalculationThread.tex` and is frozen on each order line (`OrderLineDTO.tex`). A Tex count
+  in use cannot be deleted (`IN_USE`). The PLM importer uses a cell's "TEX 27" to choose
+  between several threads of one brand.
+- **R2** — `POST /orders` no longer waits for every operation to be complete. It orders what
+  is assigned, and freezes the operations that were not complete as
+  `OrderDTO.incompleteOperations: [{ sequence, name, completeness }]`
+  (`OrderListItem.incompleteOperationCount` on the register). `calculation.canCreateOrder` now
+  means "there is at least one cone to buy"; `calculation.incompleteOperations[]` gains
+  `completeness`. The only refusal left is `409 NOTHING_TO_ORDER`. An order line's `colour`
+  may be `''` — a thread whose positions have no colour yet.
+
+See `NOTES.md` §CR-GOTC-03.
+
 ---
 
 ## Tests
@@ -280,7 +300,10 @@ npm test
   it, and walks the acceptance criteria of every phase in `BUILD_ORDER.md`: the error
   envelope, the seven booleans per role, a runtime permission grant taking effect without a
   restart, the `IN_USE` refusals, the twelve-operation reorder, the independent operation
-  copy, the incomplete-operations refusal, and snapshot immutability.
+  copy, the nothing-to-order refusal, and snapshot immutability.
+- `src/test/cr03.test.ts` — CR-GOTC-03: the Tex counts tab and its guards, Tex on threads,
+  calculations and order snapshots, Tex in PLM thread matching, and an order built from an
+  incomplete breakdown through to completion.
 
 See `NOTES.md` for decisions taken, gaps in the specification, and what was deliberately
 left out of phase 1.

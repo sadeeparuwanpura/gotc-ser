@@ -93,6 +93,15 @@ function ticketNumbers(text: string): number[] {
   return numbers;
 }
 
+/** CR-GOTC-03 R1 — the Tex sizes a cell names: "TEX 27", "TEX40". */
+function texNumbers(text: string): number[] {
+  const numbers: number[] = [];
+  for (const match of text.toUpperCase().matchAll(/TEX\s*(\d+)/g)) {
+    if (match[1] !== undefined) numbers.push(Number(match[1]));
+  }
+  return numbers;
+}
+
 /**
  * Resolves a PLM thread cell to one library thread, or null when it cannot do so without
  * guessing. In order:
@@ -101,7 +110,10 @@ function ticketNumbers(text: string): number[] {
  * - a bare ticket ("160") when exactly one library thread has that ticket;
  * - the brand inside the text, spacing and punctuation ignored ("SEAM SOFT 160" finds
  *   Seamsoft), narrowed by any ticket in the text. A ticket the library does not stock for
- *   that brand is a miss, not the nearest thread — "ASTRA 90" never becomes Astra 120.
+ *   that brand is a miss, not the nearest thread — "ASTRA 90" never becomes Astra 120;
+ * - CR-GOTC-03 R1: when that still leaves several threads, a Tex size in the text ("COATS
+ *   ASTRA TEX 27") picks the one whose Tex count is that size. A thread with no Tex count set
+ *   is never assumed to be it.
  */
 export function matchPlmThread(text: string, threads: readonly DomainThread[]): DomainThread | null {
   const trimmed = text.trim();
@@ -123,11 +135,18 @@ export function matchPlmThread(text: string, threads: readonly DomainThread[]): 
   if (byBrand.length === 0) return null;
 
   const tickets = ticketNumbers(trimmed);
-  if (tickets.length > 0) {
-    const byTicket = byBrand.filter((thread) => tickets.includes(thread.ticket));
-    return byTicket.length === 1 ? (byTicket[0] ?? null) : null;
+  const candidates =
+    tickets.length > 0 ? byBrand.filter((thread) => tickets.includes(thread.ticket)) : byBrand;
+  if (candidates.length === 1) return candidates[0] ?? null;
+
+  const texes = texNumbers(trimmed);
+  if (candidates.length > 1 && texes.length > 0) {
+    const byTex = candidates.filter(
+      (thread) => thread.tex !== undefined && thread.tex !== null && texes.includes(thread.tex)
+    );
+    if (byTex.length === 1) return byTex[0] ?? null;
   }
-  return byBrand.length === 1 ? (byBrand[0] ?? null) : null;
+  return null;
 }
 
 function cell(row: PlmRow, key: PlmColumnKey): string {

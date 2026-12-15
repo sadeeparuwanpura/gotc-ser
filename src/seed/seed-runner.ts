@@ -7,6 +7,7 @@ import { GarmentModel, type GarmentDocument } from '../models/garment.model';
 import { MachineTypeModel, type MachineTypeDocument } from '../models/machine-type.model';
 import { OperationModel } from '../models/operation.model';
 import { RolePermissionModel } from '../models/role-permission.model';
+import { TexCountModel } from '../models/tex-count.model';
 import { ThreadModel, type ThreadDocument } from '../models/thread.model';
 import { UserModel, type UserDocument } from '../models/user.model';
 import { hashPassword } from '../services/auth.service';
@@ -48,6 +49,7 @@ export async function isDatabaseEmpty(): Promise<boolean> {
     UserModel.estimatedDocumentCount(),
     RolePermissionModel.estimatedDocumentCount(),
     ThreadModel.estimatedDocumentCount(),
+    TexCountModel.estimatedDocumentCount(),
     MachineTypeModel.estimatedDocumentCount(),
     FabricModel.estimatedDocumentCount(),
     GarmentModel.estimatedDocumentCount(),
@@ -63,6 +65,7 @@ export async function dropEverything(): Promise<void> {
     UserModel.deleteMany({}),
     RolePermissionModel.deleteMany({}),
     ThreadModel.deleteMany({}),
+    TexCountModel.deleteMany({}),
     MachineTypeModel.deleteMany({}),
     FabricModel.deleteMany({}),
     GarmentModel.deleteMany({}),
@@ -76,6 +79,7 @@ export async function dropEverything(): Promise<void> {
     UserModel.syncIndexes(),
     RolePermissionModel.syncIndexes(),
     ThreadModel.syncIndexes(),
+    TexCountModel.syncIndexes(),
     MachineTypeModel.syncIndexes(),
     FabricModel.syncIndexes(),
     GarmentModel.syncIndexes(),
@@ -206,6 +210,7 @@ export async function seedDatabase(): Promise<SeedSummary> {
         brand: thread.brand,
         ticket: thread.ticket,
         composition: thread.composition,
+        tex: thread.tex,
         colour: thread.colour,
         coneYieldM: thread.coneYieldM,
         metresPerGarment: thread.metresPerGarment,

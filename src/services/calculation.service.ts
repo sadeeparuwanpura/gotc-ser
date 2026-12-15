@@ -1,5 +1,6 @@
 import { MachineTypeModel } from '../models/machine-type.model';
 import { OperationModel, type OperationDocument } from '../models/operation.model';
+import { TexCountModel } from '../models/tex-count.model';
 import { ThreadModel } from '../models/thread.model';
 import { GarmentModel, type GarmentDocument } from '../models/garment.model';
 import {
@@ -62,7 +63,12 @@ export async function loadMasterData(): Promise<{
   machineTypes: DomainMachineType[];
   threads: DomainThread[];
 }> {
-  const [machineTypes, threads] = await Promise.all([MachineTypeModel.find(), ThreadModel.find()]);
+  const [machineTypes, threads, texCounts] = await Promise.all([
+    MachineTypeModel.find(),
+    ThreadModel.find(),
+    TexCountModel.find().select('tex')
+  ]);
+  const texById = new Map(texCounts.map((texCount) => [texCount._id.toHexString(), texCount.tex]));
 
   return {
     machineTypes: machineTypes.map((machineType) => ({
@@ -82,7 +88,8 @@ export async function loadMasterData(): Promise<{
       brand: thread.brand,
       ticket: thread.ticket,
       composition: thread.composition,
-      coneYieldM: thread.coneYieldM
+      coneYieldM: thread.coneYieldM,
+      tex: thread.texCount ? texById.get(thread.texCount.toHexString()) ?? null : null
     }))
   };
 }

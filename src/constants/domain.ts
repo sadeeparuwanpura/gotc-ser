@@ -124,6 +124,14 @@ export const TICKET_MIN = 8;
 export const TICKET_MAX = 400;
 
 /**
+ * CR-GOTC-03 R1 — Tex is **direct** weight: grams per 1,000 m of thread, so a higher Tex is a
+ * heavier thread — the opposite way round from ticket. Commercial sewing threads are sold in
+ * whole Tex sizes (18, 24, 27, 40 …).
+ */
+export const TEX_MIN = 1;
+export const TEX_MAX = 1000;
+
+/**
  * CR-GOTC-02 R3 — the factory's PLM operation-breakdown export, column by column, in the
  * order the PLM writes them. The header text is the PLM's own; the import matches it loosely
  * (case, spacing and punctuation ignored) and the export writes it back exactly.

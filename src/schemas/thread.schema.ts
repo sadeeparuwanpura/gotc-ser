@@ -15,12 +15,16 @@ const ticketSchema = requiredNumber(TICKET_MESSAGE)
 
 const coneYieldSchema = requiredNumber(YIELD_MESSAGE).min(1, YIELD_MESSAGE);
 
+/** CR-GOTC-03 R1 — a Tex count id from the Tex counts tab, or null to clear it. */
+const texCountIdSchema = z.union([objectIdSchema, z.null()]).optional();
+
 export const createThreadBodySchema = z.object({
   brand: requiredString(BRAND_REQUIRED),
   ticket: ticketSchema,
   composition: requiredString(COMPOSITION_REQUIRED),
   coneYieldM: coneYieldSchema,
-  unitPrice: z.coerce.number().min(0).optional()
+  unitPrice: z.coerce.number().min(0).optional(),
+  texCountId: texCountIdSchema
 });
 
 export const updateThreadBodySchema = z
@@ -30,6 +34,7 @@ export const updateThreadBodySchema = z
     composition: requiredString(COMPOSITION_REQUIRED).optional(),
     coneYieldM: coneYieldSchema.optional(),
     unitPrice: z.coerce.number().min(0).optional(),
+    texCountId: texCountIdSchema,
     active: z.boolean().optional()
   })
   .refine((body) => Object.keys(body).length > 0, { message: 'Nothing to update.' });

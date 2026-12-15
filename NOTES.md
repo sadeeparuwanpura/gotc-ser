@@ -467,3 +467,67 @@ the export re-imports to the same assignments (pinned in `cr02.test.ts`); an una
 position keeps the PLM's original text. Rows the import left out (pressing, finishing) were
 never operations in GOTC, so they are not in the export. **Not built:** editing an operation's
 section on screen — it comes from the sheet.
+
+---
+
+## CR-GOTC-03
+
+Two requirements from the factory, 15 Dec 2026:
+
+1. *"Make new tab for add Tex count in Thread."*
+2. *"Auto generate thread cone order list just entered data. No need to wait all tab fulfil.
+   Please create with available data."*
+
+### R1 — the Tex counts tab
+
+Read as: a new master-data tab holding the factory's Tex sizes, and a Tex count on each thread
+library entry chosen from that list. A free number on the thread would have met "Tex count in
+Thread" but not "new tab".
+
+- **Tex is direct weight** — grams per 1,000 m, so a higher Tex is a heavier thread, the
+  opposite way round from ticket. Both are kept: the library is keyed by ticket, the PLM sheets
+  speak Tex. GOTC does not convert one into the other; the relationship depends on the fibre,
+  so any conversion would be a guess.
+- **Whole numbers, 1–1000, one entry per size.** Commercial sewing threads are sold in whole
+  Tex sizes, and `<Num>` prints integers.
+- **Not part of a thread's identity.** The unique index stays brand + ticket + composition +
+  cone yield. Setting a Tex size describes a thread; it does not make it a different one.
+- **No arithmetic.** Tex rides through `buildCalculation` onto `CalculationThread.tex` and is
+  frozen onto each order line, exactly like brand and ticket. It never touches a metre or a cone.
+- **Shaped like the fabric library**: `usedOn` lists the threads set to each size, a size in use
+  cannot be deleted (`IN_USE`), and every delete is Admin only (CR-GOTC-02 R1). Writes need
+  `master`, like threads and machine types.
+- **The PLM importer now uses it.** CR-GOTC-02 R3 left "COATS ASTRA TEX 27" unmatched whenever
+  two Astras were in the library. When brand and ticket still leave several threads, a Tex size
+  in the cell now picks the one set to that size. A thread with no Tex count set is never
+  assumed to be it, so every sheet that matched before matches the same way.
+- **Not built:** Tex on the thread stock register rows, and a Tex select on the inline
+  new-thread form on an operation — set it in the thread library afterwards.
+- **No seeded Tex counts.** The seed's Tex sizes would be invented data; the list starts empty.
+
+### R2 — a cone order from the data entered so far
+
+Read as: the **Create thread cone order** button must not be refused while operations are still
+being filled in; it should order whatever has been entered.
+
+- **What changed.** `canCreateOrder` meant "every operation complete". It now means "there is at
+  least one cone to buy". `POST /orders` orders the threads already assigned. An unassigned
+  position contributes nothing, exactly as it always did in the calculation; nothing is guessed
+  for it. A thread whose positions have no colour yet is still bought, grouped under colour `''`.
+- **The order says what it left out.** The operations that were not complete are frozen onto
+  the order as `incompleteOperations` (sequence, name, and the three completeness counts). The
+  sheet prints "PARTIAL · n OF m OPERATIONS INCOMPLETE" and a NOT YET ON THIS ORDER block, and
+  the register shows a `partial` chip, so an approver cannot mistake a partial order for the
+  whole style. Without this, removing the block would have made a short order look complete.
+- **The status flow is unchanged.** A partial order is created `Pending approval` like any
+  other. It is a snapshot, so completing the breakdown later does not grow it — create another
+  order for the rest, or delete this one and re-create it.
+- **Only one refusal is left**: `409 NOTHING_TO_ORDER` — no operations, or no thread on any
+  operation that has a seam length. `INCOMPLETE_OPERATIONS` is gone: nothing raises it.
+- **A schema bug this surfaced.** `lines.colour` was `required: true`. Mongoose's required check
+  refuses an empty string, so the first order carrying a no-colour line would have failed with a
+  validation error. It is now `default: ''`.
+- **Not built:** regenerating an existing order in place as the breakdown fills in. Orders are
+  snapshots by design, and a TCO code that changes its lines after approval is the thing this
+  repository is built to prevent. If draft orders should keep refreshing until they are
+  submitted, that is a `Draft`-only "refresh from garment" action — worth a ticket.

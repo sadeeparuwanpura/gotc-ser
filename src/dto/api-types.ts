@@ -81,11 +81,28 @@ export interface ThreadDTO {
   composition: string;
   coneYieldM: number;
   unitPrice: number;
+  /** CR-GOTC-03 R1 — the Tex count this thread points at, or null when none is set. */
+  texCountId: string | null;
+  /** That Tex count's size, so the library needs no second call. Null with `texCountId`. */
+  tex: number | null;
   active: boolean;
   usage: ThreadUsage;
 }
 
 export type ThreadListResponse = Paginated<ThreadDTO>;
+
+// --- Tex counts (CR-GOTC-03 R1) ---------------------------------------------
+
+export interface TexCountDTO {
+  id: string;
+  /** Direct weight — grams per 1,000 m, so a higher Tex is a heavier thread. */
+  tex: number;
+  description: string;
+  /** `<ticket> <brand>` of every thread set to this Tex count. */
+  usedOn: string[];
+}
+
+export type TexCountListResponse = Paginated<TexCountDTO>;
 
 // --- machine types ----------------------------------------------------------
 
@@ -334,6 +351,9 @@ export interface OrderLineDTO {
   brand: string;
   ticket: number;
   composition: string;
+  /** CR-GOTC-03 R1 — frozen with the order. Null when the thread had no Tex count set. */
+  tex: number | null;
+  /** `''` when the positions had no colour yet (CR-GOTC-03 R2). */
   colour: string;
   coneYieldM: number;
   metresPerGarment: number;
@@ -374,7 +394,19 @@ export interface OrderListItem {
   /** CR-GOTC-02 R2 — set together when production closes. */
   completedByName: string | null;
   completedAt: string | null;
+  /**
+   * CR-GOTC-03 R2 — operations that were not complete when the order was made. 0 means the
+   * order covers the whole breakdown; more means it was built from the data entered so far.
+   */
+  incompleteOperationCount: number;
   note: string;
+}
+
+/** CR-GOTC-03 R2 — one operation the order was made without, frozen with it. */
+export interface OrderIncompleteOperationDTO {
+  sequence: number;
+  name: string;
+  completeness: OperationCompleteness;
 }
 
 export interface OrderDTO extends OrderListItem {
@@ -382,6 +414,8 @@ export interface OrderDTO extends OrderListItem {
   rows: OrderRowDTO[];
   /** The widest row — how many THREAD VARIETY columns the sheet prints. */
   maxCells: number;
+  /** In sequence order. Empty when the breakdown was complete. */
+  incompleteOperations: OrderIncompleteOperationDTO[];
 }
 
 export type OrderStatusCounts = Record<'All' | OrderStatus, number>;

@@ -555,7 +555,8 @@ describe('phase 6 — garments and operations', () => {
     const calculation = body<CalculationDTO>(
       await garmentTech.get(`/api/garments/${styleId['STY-4502']}/calculation`).expect(200)
     );
-    expect(calculation.canCreateOrder).toBe(false);
+    // CR-GOTC-03 R2 — the rest of the style is still orderable; the cleared operation is named.
+    expect(calculation.canCreateOrder).toBe(true);
     expect(calculation.incompleteOperations.map((operation) => operation.id)).toContain(target.id);
 
     // Restore the overlock and reassign its three positions.
@@ -737,10 +738,14 @@ describe('phase 7 — cone orders', () => {
       .post('/api/orders')
       .send({ garmentId: styleId['STY-4510'] })
       .expect(409);
-    expect(body<ErrorBody>(response).error.code).toBe('INCOMPLETE_OPERATIONS');
+    const payload = body<ErrorBody>(response);
+    expect(payload.error.code).toBe('NOTHING_TO_ORDER');
+    expect(payload.error.details).toEqual({ reason: 'NO_OPERATIONS' });
   });
 
-  it('refuses an order while any position is unassigned, and names the operations', async () => {
+  // CR-GOTC-03 R2 — an unassigned position no longer blocks the order. The creation itself is
+  // covered in cr03.test.ts, so the register this suite pins below keeps its codes.
+  it('no longer blocks an order while a position is unassigned, and names what is missing', async () => {
     const operations = body<OperationDTO[]>(
       await garmentTech.get(`/api/garments/${styleId['STY-4488']}/operations`).expect(200)
     );
@@ -753,14 +758,17 @@ describe('phase 7 — cone orders', () => {
       .send({ positionId: position.id, threadId: null })
       .expect(200);
 
-    const response = await projectManager
-      .post('/api/orders')
-      .send({ garmentId: styleId['STY-4488'] })
-      .expect(409);
-    const payload = body<ErrorBody>(response);
-    expect(payload.error.code).toBe('INCOMPLETE_OPERATIONS');
-    expect(payload.error.details?.operations).toEqual([
-      { id: target.id, sequence: target.sequence, name: target.name }
+    const calculation = body<CalculationDTO>(
+      await projectManager.get(`/api/garments/${styleId['STY-4488']}/calculation`).expect(200)
+    );
+    expect(calculation.canCreateOrder).toBe(true);
+    expect(calculation.incompleteOperations).toEqual([
+      {
+        id: target.id,
+        sequence: target.sequence,
+        name: target.name,
+        completeness: { noMachineType: false, positionsWithoutThread: 1, positionsWithoutColour: 0 }
+      }
     ]);
 
     await garmentTech

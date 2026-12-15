@@ -45,6 +45,12 @@ export interface Thread {
   ticket: number;
   composition: string;
   coneYieldM: number;
+  /**
+   * CR-GOTC-03 R1 — size in Tex (direct weight, grams per 1,000 m), carried through to the
+   * thread requirement and the order lines. Never used in arithmetic. Optional so small
+   * fixtures can omit it; absent and null both mean "not set".
+   */
+  tex?: number | null;
 }
 
 export interface Operation {
@@ -133,6 +139,8 @@ export interface CalculationThread {
   brand: string;
   ticket: number;
   composition: string;
+  /** CR-GOTC-03 R1 — from the thread library's Tex count. Null when the thread has none set. */
+  tex: number | null;
   /** From the operations, not the thread library. `''` = positions with no colour yet. */
   colour: string;
   coneYieldM: number;
@@ -169,6 +177,8 @@ export interface IncompleteOperationRef {
   id: string;
   sequence: number;
   name: string;
+  /** CR-GOTC-03 R2 — what is still missing, so a cone order can say what it left out. */
+  completeness: OperationCompleteness;
 }
 
 // ---------------------------------------------------------------------------
@@ -230,6 +240,12 @@ export interface Calculation {
   operationCount: number;
   machineChangeovers: number;
   machineTypesUsed: MachineTypeRef[];
+  /**
+   * CR-GOTC-03 R2 — true as soon as there is something to buy: at least one thread line with
+   * a cone in it. It no longer waits for every operation to be complete; an order made while
+   * `incompleteOperations` is non-empty is built from the data entered so far and freezes
+   * that list alongside it.
+   */
   canCreateOrder: boolean;
   incompleteOperations: IncompleteOperationRef[];
   threads: CalculationThread[];
@@ -885,6 +901,7 @@ export function buildCalculation(input: CalculationInput): Calculation {
       brand: line.entry.thread.brand,
       ticket: line.entry.thread.ticket,
       composition: line.entry.thread.composition,
+      tex: line.entry.thread.tex ?? null,
       colour: line.entry.colour,
       coneYieldM: line.entry.thread.coneYieldM,
       metresPerGarment: roundTo(line.entry.metresPerGarment, 2),
@@ -931,7 +948,8 @@ export function buildCalculation(input: CalculationInput): Calculation {
       incompleteOperations.push({
         id: operation.id,
         sequence: operation.sequence,
-        name: operation.name
+        name: operation.name,
+        completeness: operationCompleteness(operation, machineType)
       });
     }
 
@@ -957,7 +975,9 @@ export function buildCalculation(input: CalculationInput): Calculation {
     operationCount: operations.length,
     machineChangeovers,
     machineTypesUsed,
-    canCreateOrder: operations.length > 0 && incompleteOperations.length === 0,
+    // CR-GOTC-03 R2 — order from the data entered so far. A position with no thread simply is
+    // not in the roll-up yet; nothing is guessed for it. Only "nothing to buy at all" refuses.
+    canCreateOrder: threads.some((thread) => thread.cones > 0),
     incompleteOperations,
     threads,
     operations: operationRows,

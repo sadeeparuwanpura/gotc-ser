@@ -15,7 +15,7 @@ export const ERROR_CODES = [
   'INVALID_TRANSITION',
   'LAST_ADMIN',
   'ADMIN_PERMISSIONS_FIXED',
-  'INCOMPLETE_OPERATIONS',
+  'NOTHING_TO_ORDER',
   'INTERNAL'
 ] as const;
 
@@ -31,7 +31,7 @@ const STATUS_BY_CODE: Readonly<Record<ErrorCode, number>> = {
   INVALID_TRANSITION: 409,
   LAST_ADMIN: 409,
   ADMIN_PERMISSIONS_FIXED: 409,
-  INCOMPLETE_OPERATIONS: 409,
+  NOTHING_TO_ORDER: 409,
   INTERNAL: 500
 };
 
@@ -90,11 +90,17 @@ export class HttpError extends Error {
     );
   }
 
-  static incompleteOperations(count: number, details: ErrorDetails): HttpError {
+  /**
+   * CR-GOTC-03 R2 — a cone order is built from whatever has been entered, so the only refusal
+   * left is a breakdown with nothing on it to buy yet.
+   */
+  static nothingToOrder(reason: 'NO_OPERATIONS' | 'NO_THREADS'): HttpError {
     return new HttpError(
-      'INCOMPLETE_OPERATIONS',
-      `A cone order needs a thread at every position. ${count} operation${count === 1 ? '' : 's'} have unassigned positions.`,
-      details
+      'NOTHING_TO_ORDER',
+      reason === 'NO_OPERATIONS'
+        ? 'There is nothing to order yet. Add the operations first.'
+        : 'There is nothing to order yet. Assign a thread to at least one operation with a seam length.',
+      { reason }
     );
   }
 

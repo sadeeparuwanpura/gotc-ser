@@ -232,7 +232,7 @@ describe('CALCULATIONS.md test vectors', () => {
     expect(withSafety.totalCones).toBe(213);
   });
 
-  it('7 — an incomplete operation contributes zero metres and blocks the order', () => {
+  it('7 — an incomplete operation contributes zero metres at its unassigned position', () => {
     const operations = sty4471();
     const first = operations[0];
     expect(first).toBeDefined();
@@ -246,20 +246,27 @@ describe('CALCULATIONS.md test vectors', () => {
     const { 'ol4-NEEDLE': _needle, ...rest } = first.threads;
     operations[0] = { ...first, threads: rest };
 
-    const blocked = buildCalculation({ ...baseInput, operations });
-    expect(blocked.canCreateOrder).toBe(false);
-    expect(blocked.incompleteOperations).toEqual([
-      { id: 'o1', sequence: 1, name: 'Join the shoulder' }
+    const partial = buildCalculation({ ...baseInput, operations });
+    // CR-GOTC-03 R2 — an incomplete operation no longer blocks the order; it is named instead,
+    // with what it is missing, so the order can say what it was made without.
+    expect(partial.canCreateOrder).toBe(true);
+    expect(partial.incompleteOperations).toEqual([
+      {
+        id: 'o1',
+        sequence: 1,
+        name: 'Join the shoulder',
+        completeness: { noMachineType: false, positionsWithoutThread: 1, positionsWithoutColour: 0 }
+      }
     ]);
-    expect(blocked.operations[0]?.isComplete).toBe(false);
+    expect(partial.operations[0]?.isComplete).toBe(false);
 
     // The unassigned position contributes nothing: 42 cm × 4.0 × 2 = 3.36 m of Gramax gone.
     const before = complete.threads.find((thread) => thread.threadId === 't1')?.metresPerGarment ?? 0;
-    const after = blocked.threads.find((thread) => thread.threadId === 't1')?.metresPerGarment ?? 0;
+    const after = partial.threads.find((thread) => thread.threadId === 't1')?.metresPerGarment ?? 0;
     expect(before - after).toBeCloseTo(3.36, 6);
 
     // …while the operation's own machine consumption is unchanged.
-    expect(blocked.operations[0]?.operationMetres).toBeCloseTo(8.4, 6);
+    expect(partial.operations[0]?.operationMetres).toBeCloseTo(8.4, 6);
   });
 
   it('8 — a machine change leaves the operation incomplete with an empty thread map', () => {
@@ -272,6 +279,7 @@ describe('CALCULATIONS.md test vectors', () => {
     expect(Object.keys(after.threads)).toHaveLength(0);
 
     const calculation = buildCalculation({ ...baseInput, operations: [after] });
+    // Nothing assigned anywhere is still nothing to buy (CR-GOTC-03 R2).
     expect(calculation.canCreateOrder).toBe(false);
     expect(calculation.threads).toHaveLength(0);
   });
@@ -1029,5 +1037,87 @@ describe('rollUpThreadStock', () => {
     expect(row?.conesInProduction).toBe(0);
     expect(row?.conesUsed).toBe(4);
     expect(row?.conesAvailable).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// CR-GOTC-03 — Tex counts on threads, cone orders from the data entered so far
+// ---------------------------------------------------------------------------
+
+describe('CR-GOTC-03 R2 — a cone order from the data entered so far', () => {
+  it('orders the threads already assigned and names every operation it was made without', () => {
+    const operations = [
+      op('o1', 1, 'Join the shoulder', 'ol4', 42, ol4Threads),
+      // No machine type picked yet.
+      op('o2', 2, 'Attach the label', null, 10, {}),
+      // A machine with one of its two threads, and no colour code yet.
+      op('o3', 3, 'Join the neckband', 'ls1', 6, { 'ls1-NEEDLE': 't3' }, { colourCode: '' })
+    ];
+
+    const calculation = buildCalculation({ ...baseInput, operations });
+
+    expect(calculation.canCreateOrder).toBe(true);
+    expect(calculation.incompleteOperations).toEqual([
+      {
+        id: 'o2',
+        sequence: 2,
+        name: 'Attach the label',
+        completeness: { noMachineType: true, positionsWithoutThread: 0, positionsWithoutColour: 0 }
+      },
+      {
+        id: 'o3',
+        sequence: 3,
+        name: 'Join the neckband',
+        completeness: { noMachineType: false, positionsWithoutThread: 1, positionsWithoutColour: 2 }
+      }
+    ]);
+
+    // The thread with no colour yet is still bought — grouped under '' until it has one.
+    expect(calculation.threads.map((thread) => `${thread.brand}|${thread.colour}`).sort()).toEqual([
+      'Epic|',
+      'Gramax|WHITE',
+      'Surfilor|WHITE'
+    ]);
+
+    // Only the needle is assigned on o3: 6 cm × 1.4 × 1 = 0.084 m. The empty bobbin adds nothing.
+    const epic = calculation.threads.find((thread) => thread.threadId === 't3');
+    expect(epic?.metresPerGarment).toBeCloseTo(0.08, 2);
+    expect(epic?.threadingCones).toBe(1);
+    expect(epic?.cones).toBe(1);
+  });
+
+  it('refuses only when there is nothing to buy', () => {
+    const unassigned = buildCalculation({
+      ...baseInput,
+      operations: [op('o1', 1, 'Attach the label', null, 10, {})]
+    });
+    expect(unassigned.canCreateOrder).toBe(false);
+
+    // Threads assigned but no seam length yet: no metres, and no machine standing on the line.
+    const unsewn = buildCalculation({
+      ...baseInput,
+      operations: [op('o1', 1, 'Join the shoulder', 'ol4', 0, ol4Threads)]
+    });
+    expect(unsewn.totalCones).toBe(0);
+    expect(unsewn.canCreateOrder).toBe(false);
+  });
+});
+
+describe('CR-GOTC-03 R1 — the Tex count on a thread', () => {
+  it('carries a thread’s Tex through to the thread requirement without changing a figure', () => {
+    const withTex = buildCalculation({
+      ...baseInput,
+      threads: [{ ...GRAMAX, tex: 18 }, SURFILOR, { ...EPIC, tex: null }],
+      operations: sty4471()
+    });
+    const without = buildCalculation({ ...baseInput, operations: sty4471() });
+
+    expect(withTex.threads.find((thread) => thread.threadId === 't1')?.tex).toBe(18);
+    expect(withTex.threads.find((thread) => thread.threadId === 't2')?.tex).toBeNull();
+    expect(withTex.threads.find((thread) => thread.threadId === 't3')?.tex).toBeNull();
+
+    // Tex describes the thread; it is not in the arithmetic.
+    expect(withTex.totalCones).toBe(without.totalCones);
+    expect(withTex.totalMetres).toBe(without.totalMetres);
   });
 });

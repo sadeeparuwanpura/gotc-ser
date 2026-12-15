@@ -51,6 +51,7 @@ function toListItem(order: ConeOrderDocument): OrderListItem {
     approvedAt: order.approvedAt ? order.approvedAt.toISOString() : null,
     completedByName: order.completedByName ?? null,
     completedAt: order.completedAt ? order.completedAt.toISOString() : null,
+    incompleteOperationCount: order.incompleteOperations?.length ?? 0,
     note: order.note
   };
 }
@@ -63,7 +64,8 @@ export function toOrderDTO(order: ConeOrderDocument): OrderDTO {
       brand: line.brand,
       ticket: line.ticket,
       composition: line.composition,
-      colour: line.colour,
+      tex: line.tex ?? null,
+      colour: line.colour ?? '',
       coneYieldM: line.coneYieldM,
       metresPerGarment: line.metresPerGarment,
       metresOrder: line.metresOrder,
@@ -79,7 +81,16 @@ export function toOrderDTO(order: ConeOrderDocument): OrderDTO {
       machineName: row.machineName,
       cells: [...row.cells]
     })),
-    maxCells: order.rows.reduce((widest, row) => Math.max(widest, row.cells.length), 0)
+    maxCells: order.rows.reduce((widest, row) => Math.max(widest, row.cells.length), 0),
+    incompleteOperations: (order.incompleteOperations ?? []).map((operation) => ({
+      sequence: operation.sequence,
+      name: operation.name,
+      completeness: {
+        noMachineType: operation.completeness.noMachineType,
+        positionsWithoutThread: operation.completeness.positionsWithoutThread,
+        positionsWithoutColour: operation.completeness.positionsWithoutColour
+      }
+    }))
   };
 }
 
@@ -152,6 +163,11 @@ export async function getOrder(id: string): Promise<OrderDTO> {
 /**
  * Snapshots everything at creation: identity, quantity, wastage, rounding mode, rows,
  * lines and totals. Editing the garment afterwards must never change this paper.
+ *
+ * CR-GOTC-03 R2 — built from the data entered so far. An operation that is not complete yet
+ * does not block the order: whatever threads it already has are counted, its unassigned
+ * positions are not, and the operation is frozen into `incompleteOperations` so the order
+ * says what it left out. Only a breakdown with nothing to buy is refused.
  */
 export async function createOrder(body: CreateOrderBody, actor: AuthContext): Promise<OrderDTO> {
   const context = await loadContext(body.garmentId);
@@ -164,13 +180,10 @@ export async function createOrder(body: CreateOrderBody, actor: AuthContext): Pr
   const calculation = calculateFromContext(context, { quantity, wastagePercent, roundingMode });
 
   if (context.operations.length === 0) {
-    throw HttpError.incompleteOperations(0, { operations: [], reason: 'NO_OPERATIONS' });
+    throw HttpError.nothingToOrder('NO_OPERATIONS');
   }
   if (!calculation.canCreateOrder) {
-    throw HttpError.incompleteOperations(calculation.incompleteOperations.length, {
-      operations: calculation.incompleteOperations,
-      reason: 'UNASSIGNED_POSITIONS'
-    });
+    throw HttpError.nothingToOrder('NO_THREADS');
   }
 
   const lines = calculation.threads.map((thread) => ({
@@ -178,6 +191,7 @@ export async function createOrder(body: CreateOrderBody, actor: AuthContext): Pr
     brand: thread.brand,
     ticket: thread.ticket,
     composition: thread.composition,
+    tex: thread.tex,
     colour: thread.colour,
     coneYieldM: thread.coneYieldM,
     metresPerGarment: thread.metresPerGarment,
@@ -204,6 +218,11 @@ export async function createOrder(body: CreateOrderBody, actor: AuthContext): Pr
           status: 'Pending approval',
           lines,
           rows: buildOrderRows(context),
+          incompleteOperations: calculation.incompleteOperations.map((operation) => ({
+            sequence: operation.sequence,
+            name: operation.name,
+            completeness: operation.completeness
+          })),
           totalMetres: calculation.totalMetres,
           totalCones: calculation.totalCones,
           createdBy: new Types.ObjectId(actor.userId),

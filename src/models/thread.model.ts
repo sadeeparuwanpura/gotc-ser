@@ -1,4 +1,4 @@
-import { Schema, model, type HydratedDocument } from 'mongoose';
+import { Schema, Types, model, type HydratedDocument } from 'mongoose';
 import { TICKET_MAX, TICKET_MIN } from '../constants/domain';
 
 export interface ThreadAttrs {
@@ -8,6 +8,8 @@ export interface ThreadAttrs {
   composition: string;
   coneYieldM: number;
   unitPrice: number;
+  /** CR-GOTC-03 R1 — the thread's size in Tex, from the Tex counts tab. Null until set. */
+  texCount: Types.ObjectId | null;
   active: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -28,6 +30,9 @@ const ThreadSchema = new Schema<ThreadAttrs>(
     composition: { type: String, required: true, trim: true },
     coneYieldM: { type: Number, required: true, min: [1, 'Cone yield must be a positive number of metres.'] },
     unitPrice: { type: Number, default: 0, min: 0 },
+    // Not part of the thread's identity: a Tex size describes the thread, it does not make it
+    // a different one.
+    texCount: { type: Schema.Types.ObjectId, ref: 'TexCount', default: null, index: true },
     active: { type: Boolean, default: true }
   },
   { timestamps: true }

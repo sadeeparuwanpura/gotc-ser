@@ -1,5 +1,6 @@
 import { Schema, Types, model, type HydratedDocument } from 'mongoose';
 import { ORDER_STATUSES, ROUNDING_MODES, type OrderStatus, type RoundingMode } from '../constants/domain';
+import type { OperationCompleteness } from '../domain/threadCalculation';
 
 /** One printed row of the cone-order sheet, frozen at creation so the paper never changes. */
 export interface OrderRowAttrs {
@@ -9,11 +10,24 @@ export interface OrderRowAttrs {
   cells: string[];
 }
 
+/**
+ * CR-GOTC-03 R2 — an operation that was not complete when the order was made, frozen with the
+ * order. The order holds only what was assigned at that moment; this is what it left out.
+ */
+export interface OrderIncompleteOperationAttrs {
+  sequence: number;
+  name: string;
+  completeness: OperationCompleteness;
+}
+
 export interface OrderLineAttrs {
   thread: Types.ObjectId;
   brand: string;
   ticket: number;
   composition: string;
+  /** CR-GOTC-03 R1 — the thread's Tex size when the order was made. Null when none was set. */
+  tex: number | null;
+  /** `''` when the positions had no colour yet — allowed since CR-GOTC-03 R2. */
   colour: string;
   coneYieldM: number;
   metresPerGarment: number;
@@ -42,6 +56,8 @@ export interface ConeOrderAttrs {
   status: OrderStatus;
   lines: OrderLineAttrs[];
   rows: OrderRowAttrs[];
+  /** CR-GOTC-03 R2 — empty on an order made from a complete breakdown, and on older orders. */
+  incompleteOperations: OrderIncompleteOperationAttrs[];
   totalMetres: number;
   totalCones: number;
   createdBy: Types.ObjectId;
@@ -66,7 +82,10 @@ const OrderLineSchema = new Schema<OrderLineAttrs>(
     brand: { type: String, required: true },
     ticket: { type: Number, required: true },
     composition: { type: String, required: true },
-    colour: { type: String, required: true },
+    tex: { type: Number, default: null },
+    // Not `required`: Mongoose's required check refuses an empty string, and since CR-GOTC-03
+    // R2 an order may carry the threads whose positions have no colour yet, grouped under ''.
+    colour: { type: String, default: '' },
     coneYieldM: { type: Number, required: true },
     metresPerGarment: { type: Number, required: true },
     metresOrder: { type: Number, required: true },
@@ -90,6 +109,19 @@ const OrderRowSchema = new Schema<OrderRowAttrs>(
   { _id: false }
 );
 
+const OrderIncompleteOperationSchema = new Schema<OrderIncompleteOperationAttrs>(
+  {
+    sequence: { type: Number, required: true },
+    name: { type: String, default: '' },
+    completeness: {
+      noMachineType: { type: Boolean, default: false },
+      positionsWithoutThread: { type: Number, default: 0 },
+      positionsWithoutColour: { type: Number, default: 0 }
+    }
+  },
+  { _id: false }
+);
+
 const ConeOrderSchema = new Schema<ConeOrderAttrs>(
   {
     code: { type: String, required: true, unique: true },
@@ -104,6 +136,7 @@ const ConeOrderSchema = new Schema<ConeOrderAttrs>(
     status: { type: String, enum: ORDER_STATUSES, default: 'Pending approval', index: true },
     lines: { type: [OrderLineSchema], required: true },
     rows: { type: [OrderRowSchema], required: true },
+    incompleteOperations: { type: [OrderIncompleteOperationSchema], default: [] },
     totalMetres: { type: Number, required: true },
     totalCones: { type: Number, required: true },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
