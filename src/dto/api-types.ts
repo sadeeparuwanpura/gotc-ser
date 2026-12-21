@@ -17,7 +17,8 @@ import type {
   PlmSpecField,
   PositionName,
   Role,
-  RoundingMode
+  RoundingMode,
+  ThreadStockGrouping
 } from '../constants/domain';
 import type { Calculation, OperationCompleteness } from '../domain/threadCalculation';
 
@@ -507,6 +508,50 @@ export interface ThreadStockTotals {
 
 export interface ThreadStockResponse extends Paginated<ThreadStockRow> {
   /** Across the whole filter, not the page. */
+  totals: ThreadStockTotals;
+}
+
+/**
+ * CR-GOTC-05 — one bought order line with its thread on it, so a group of lines from several
+ * threads (one colour, one style, one order) can still name each line and count it.
+ */
+export interface ThreadStockLineDTO extends ThreadStockOrderRef {
+  /** `${threadId}|${colour}` — the line's row on the By thread tab. */
+  key: string;
+  threadId: string;
+  brand: string;
+  ticket: number;
+  composition: string;
+  colour: string;
+  coneYieldM: number;
+}
+
+/** The same order lines as the register, grouped by colour, by style or by order. */
+export interface ThreadStockGroupDTO {
+  /** The colour (`''` = none yet), the garment id, or the order id. */
+  key: string;
+  /** `WHITE` · `STY-4471` · `TCO-0154`. `''` for the no-colour group. */
+  label: string;
+  /** `''` · the garment name · `STY-4471 · Men's Crew Neck T-Shirt`. */
+  detail: string;
+  /** By order only — the order's status. Null on the other groupings. */
+  status: OrderStatus | null;
+  /** Distinct (thread, colour) pairs in the group. */
+  threadCount: number;
+  orderCount: number;
+  conesOrdered: number;
+  conesInProduction: number;
+  conesUsed: number;
+  conesAvailable: number;
+  metresAvailable: number;
+  lastOrderedAt: string;
+  /** Newest order first, each order's lines in the order's own sequence. */
+  lines: ThreadStockLineDTO[];
+}
+
+export interface ThreadStockGroupResponse extends Paginated<ThreadStockGroupDTO> {
+  by: ThreadStockGrouping;
+  /** Across the whole filter, not the page — the same four figures as the register's. */
   totals: ThreadStockTotals;
 }
 

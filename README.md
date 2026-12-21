@@ -169,6 +169,7 @@ Base path `/api`. Everything except `/api/health` and `/api/auth/*` needs the se
 | `PATCH` | `/orders/:id/remaining` | `orders` |
 | `PATCH` | `/orders/:id/line-count` | `orders` |
 | `GET` | `/thread-stock?q=&page=&limit=` | signed in |
+| `GET` | `/thread-stock/groups?by=colour\|style\|order&q=&page=&limit=` (CR-GOTC-05) | signed in |
 
 **Deletes are Admin only (CR-GOTC-02 R1).** Not a permission key: `requireAdmin` checks the role,
 so no cell on the Roles screen can grant it. A non-admin gets `403 FORBIDDEN`, "Only an admin can
@@ -311,6 +312,15 @@ See `NOTES.md` §CR-GOTC-03.
 
 See `NOTES.md` §CR-GOTC-04.
 
+### CR-GOTC-05 — thread stock tabs
+
+`GET /thread-stock/groups?by=colour|style|order` groups the register's order lines (every line
+of every Ordered or Completed order) by colour, by style (garment) or by order. Each group
+carries `threadCount`, `orderCount`, the register's cone figures — `rollUpThreadStock` over its
+own lines — and the lines themselves, each with its thread and its order, so any line can be
+counted with `PATCH /orders/:id/line-count`. Every grouping's `totals` equal `GET /thread-stock`'s.
+`GET /thread-stock` itself is unchanged. See `NOTES.md` §CR-GOTC-05.
+
 ---
 
 ## Tests
@@ -333,6 +343,9 @@ npm test
   (291 and 293 cones on the seed), an operation's machines reaching the production line floor,
   thread matching requirements entered, deleted, frozen and duplicated, and fabrics added to
   an existing style under the `fabrics` permission.
+- `src/test/cr05.test.ts` — CR-GOTC-05: the thread stock by colour, style and order adding up to
+  the same cones as by thread, the shape and order of each grouping, search choosing whole
+  groups, and a line counted from a grouped tab.
 
 See `NOTES.md` for decisions taken, gaps in the specification, and what was deliberately
 left out of phase 1.

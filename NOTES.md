@@ -634,3 +634,32 @@ each); a rounding-mode choice on the panel (orders are still `PER_THREAD`, as be
 Client only: the legend beside the operations heading lists the machine types this style's
 operations use (`calculation.machineTypesUsed`, in sequence order) instead of the whole
 library. Every operation's machine select still offers the whole library.
+
+---
+
+## CR-GOTC-05
+
+From the factory, 21 Dec 2026: *"Add tab for thread stock style like colour, orders … etc."*
+
+Read as: tabs on the thread stock screen that show the same stock grouped other ways — **by
+colour, by style and by order** — beside the register as it was (one row per thread and colour,
+now the "By thread" tab). "Etc." was not taken further: brand and Tex are already readable on
+the By thread rows, and a tab per field would only repeat them.
+
+- **One set of lines, four ways to read it.** `loadStockLines` reads every line of every Ordered
+  or Completed order once; `GET /thread-stock` groups them by thread and colour as before, and
+  `GET /thread-stock/groups?by=` by colour, style or order. Each line sits in exactly one group
+  of each grouping, and each group's figures are `rollUpThreadStock` over its own lines — the
+  same domain function — so **every tab adds up to the same cones**. Pinned in `cr05.test.ts`.
+- **By style groups by garment, not by the frozen style number.** A style renamed between two
+  orders is still one style, shown under its newest number. A deleted garment takes its orders
+  with it (CR-GOTC-02 R1), so no group is ever left without one.
+- **Search picks groups and never changes their figures**, as it already picked rows on the
+  register: a group shows, whole, when its own name or any of its lines matches. Searching
+  "Epic" on By colour lists the colours Epic was bought in — with every thread in them — rather
+  than re-adding the colour's cones from its Epic lines alone.
+- **Lines carry what a count needs** (`orderId`, `threadId`, `colour`), so a line is counted from
+  any tab through the existing `PATCH /orders/:id/line-count`. No new write.
+- **Order.** Colours alphabetically with "no colour yet" last; styles by style number; orders
+  newest first, like the order register. Lines in a group: newest order first.
+- `GET /thread-stock` is unchanged, response and behaviour; the CR-GOTC-02 tests still pin it.

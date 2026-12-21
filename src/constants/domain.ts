@@ -93,6 +93,14 @@ export type OrderStatus = (typeof ORDER_STATUSES)[number];
  */
 export const STOCK_STATUSES: readonly OrderStatus[] = ['Ordered', 'Completed'];
 
+/**
+ * CR-GOTC-05 — the thread stock screen's other tabs. `GET /thread-stock` is the register by
+ * thread (one row per thread and colour); `GET /thread-stock/groups?by=` groups the very same
+ * order lines by colour, by style or by order.
+ */
+export const THREAD_STOCK_GROUPINGS = ['colour', 'style', 'order'] as const;
+export type ThreadStockGrouping = (typeof THREAD_STOCK_GROUPINGS)[number];
+
 export const ROUNDING_MODES = ['PER_THREAD', 'PER_THREAD_PLUS_SAFETY', 'ORDER_TOTAL'] as const;
 export type RoundingMode = (typeof ROUNDING_MODES)[number];
 
