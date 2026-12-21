@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  allocateMachines,
   applyOrderScaling,
   applyRounding,
   buildCalculation,
@@ -1119,5 +1120,123 @@ describe('CR-GOTC-03 R1 — the Tex count on a thread', () => {
     // Tex describes the thread; it is not in the arithmetic.
     expect(withTex.totalCones).toBe(without.totalCones);
     expect(withTex.totalMetres).toBe(without.totalMetres);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// CR-GOTC-04 R1/R2 — the sample room or the production line
+// ---------------------------------------------------------------------------
+
+describe('CR-GOTC-04 — a cone order for the sample room or the production line', () => {
+  /** Operation 5 runs on three lock stitches on the line. */
+  function withThreeLockStitches(): Operation[] {
+    return sty4471().map((operation) => (operation.sequence === 5 ? { ...operation, machines: 3 } : operation));
+  }
+
+  it('changes no figure when no mode is given — the floor is the sample room’s, as it always was', () => {
+    const unset = buildCalculation({ ...baseInput, operations: sty4471() });
+    const sampleRoom = buildCalculation({ ...baseInput, operations: sty4471(), setupMode: 'SAMPLE_ROOM' });
+
+    expect(unset.setupMode).toBe('SAMPLE_ROOM');
+    expect(sampleRoom.threads).toEqual(unset.threads);
+    expect(sampleRoom.totalCones).toBe(291);
+  });
+
+  it('threads every operation’s machines on the production line, so a repeated machine type counts again', () => {
+    const line = buildCalculation({ ...baseInput, operations: sty4471(), setupMode: 'PRODUCTION_LINE' });
+    const sampleRoom = buildCalculation({ ...baseInput, operations: sty4471() });
+
+    expect(line.setupMode).toBe('PRODUCTION_LINE');
+    // Operations 5 and 6 are two lock stitches on the line, not one machine used twice, so Epic
+    // stands on 2 + 2 + the bartack's 2 = 6 cones. Long-run consumption still wins elsewhere.
+    expect(line.threads.map((thread) => [thread.brand, thread.threadingCones, thread.cones])).toEqual([
+      ['Surfilor', 11, 145],
+      ['Gramax', 20, 142],
+      ['Epic', 6, 6]
+    ]);
+    expect(line.totalCones).toBe(293);
+
+    // Only the floor moves — never a metre.
+    expect(line.totalMetres).toBe(sampleRoom.totalMetres);
+
+    // The floor is the production-line machine setup, thread by thread and colour by colour.
+    for (const setupLine of line.machineSetup.productionLine.lines) {
+      expect(line.threads.find((thread) => thread.key === setupLine.key)?.threadingCones).toBe(setupLine.cones);
+    }
+  });
+
+  it('scales the production line floor by an operation’s machines, and leaves the sample room alone', () => {
+    const line = buildCalculation({ ...baseInput, operations: withThreeLockStitches(), setupMode: 'PRODUCTION_LINE' });
+    const sampleRoom = buildCalculation({ ...baseInput, operations: withThreeLockStitches(), setupMode: 'SAMPLE_ROOM' });
+
+    expect(line.threads.find((thread) => thread.threadId === 't3')?.threadingCones).toBe(10);
+    expect(sampleRoom.threads.find((thread) => thread.threadId === 't3')?.threadingCones).toBe(4);
+  });
+
+  it('a one-piece sample needs the cones to thread the room; the same piece on the line needs the line’s', () => {
+    const sampleRoom = buildCalculation({ ...baseInput, quantity: 1, operations: sty4471(), setupMode: 'SAMPLE_ROOM' });
+    const line = buildCalculation({ ...baseInput, quantity: 1, operations: sty4471(), setupMode: 'PRODUCTION_LINE' });
+
+    expect(sampleRoom.totalCones).toBe(17);
+    expect(sampleRoom.totalCones).toBe(sampleRoom.machineSetup.sampleRoom.totalCones);
+    expect(line.totalCones).toBe(37);
+    expect(line.totalCones).toBe(line.machineSetup.productionLine.totalCones);
+  });
+
+  it('keeps ORDER_TOTAL above the cones standing on the line', () => {
+    const line = buildCalculation({
+      ...baseInput,
+      quantity: 1,
+      operations: sty4471(),
+      roundingMode: 'ORDER_TOTAL',
+      setupMode: 'PRODUCTION_LINE'
+    });
+    expect(line.totalCones).toBe(37);
+  });
+
+  it('allocates one machine of each type to the sample room and every operation’s machines to the line', () => {
+    const calculation = buildCalculation({ ...baseInput, operations: withThreeLockStitches() });
+    const sampleRoom = calculation.machineSetup.sampleRoom;
+    const line = calculation.machineSetup.productionLine;
+
+    expect(sampleRoom.allocation.map((entry) => [entry.machineTypeCode, entry.machines])).toEqual([
+      ['OL-4', 1],
+      ['FL-2', 1],
+      ['LS-1', 1],
+      ['CS-1', 1],
+      ['CS-2', 1],
+      ['BT', 1]
+    ]);
+    expect(sampleRoom.totalMachines).toBe(6);
+
+    expect(
+      line.allocation.map((entry) => [entry.machineTypeCode, entry.operationSequences, entry.machines])
+    ).toEqual([
+      ['OL-4', [1, 3, 4, 7], 4],
+      ['FL-2', [2, 11, 12], 3],
+      ['LS-1', [5, 6], 4],
+      ['CS-1', [8], 1],
+      ['CS-2', [9], 1],
+      ['BT', [10], 1]
+    ]);
+    expect(line.totalMachines).toBe(14);
+  });
+
+  it('counts a machine before its seam is measured, but not an operation with no machine type', () => {
+    const operations = [
+      op('a', 1, 'Join the shoulder', 'ol4', 0, {}),
+      op('b', 2, 'Press the seam', null, 0, {}),
+      op('c', 3, 'Join side seam', 'ol4', 0, {}, { machines: 2 })
+    ];
+
+    const line = allocateMachines(operations, MACHINE_TYPES, 'PRODUCTION_LINE');
+    expect(line.allocation.map((entry) => [entry.machineTypeCode, entry.operationSequences, entry.machines])).toEqual([
+      ['OL-4', [1, 3], 3]
+    ]);
+    expect(line.totalMachines).toBe(3);
+    expect(allocateMachines(operations, MACHINE_TYPES, 'SAMPLE_ROOM').totalMachines).toBe(1);
+
+    // The cones still wait for a seam length: a machine that sews nothing mounts nothing.
+    expect(machineSetup(operations, MACHINE_TYPES, THREADS, 'PRODUCTION_LINE').totalCones).toBe(0);
   });
 });

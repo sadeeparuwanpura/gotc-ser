@@ -13,9 +13,12 @@
 import {
   POSITION_LABELS,
   POSITION_SORT_ORDER,
+  type MachineSetupMode,
   type PositionName,
   type RoundingMode
 } from '../constants/domain';
+
+export type { MachineSetupMode };
 
 // ---------------------------------------------------------------------------
 // Inputs
@@ -80,6 +83,13 @@ export interface CalculationInput {
   quantity: number;
   wastagePercent: number;
   roundingMode: RoundingMode;
+  /**
+   * CR-GOTC-04 R2 — which machines the threading floor counts. SAMPLE_ROOM is one machine of
+   * each type, each counted once however many operations use it — the rule the floor has always
+   * followed, so omitting this changes no figure. PRODUCTION_LINE threads every operation's own
+   * `machines` at once, so a repeated machine type is another machine on the line.
+   */
+  setupMode?: MachineSetupMode;
 }
 
 // ---------------------------------------------------------------------------
@@ -185,8 +195,6 @@ export interface IncompleteOperationRef {
 // R5 — machine setup cones
 // ---------------------------------------------------------------------------
 
-export type MachineSetupMode = 'SAMPLE_ROOM' | 'PRODUCTION_LINE';
-
 export interface MachineSetupItem {
   position: PositionName;
   threadId: string;
@@ -223,17 +231,34 @@ export interface MachineSetupLine {
   cones: number;
 }
 
+/** CR-GOTC-04 R1 — the machines of one type standing in the sample room or on the line. */
+export interface MachineAllocation {
+  machineTypeId: string;
+  machineTypeName: string;
+  machineTypeCode: string;
+  machineTypeColour: string;
+  /** Every operation sewn on this machine type, in sequence order. */
+  operationSequences: number[];
+  /** SAMPLE_ROOM: 1 — one machine of each type. PRODUCTION_LINE: Σ the operations' `machines`. */
+  machines: number;
+}
+
 export interface MachineSetup {
   mode: MachineSetupMode;
   groups: MachineSetupGroup[];
   lines: MachineSetupLine[];
   totalCones: number;
+  /** CR-GOTC-04 R1 — per machine type, in order of first use. See `allocateMachines`. */
+  allocation: MachineAllocation[];
+  totalMachines: number;
 }
 
 export interface Calculation {
   quantity: number;
   wastagePercent: number;
   roundingMode: RoundingMode;
+  /** CR-GOTC-04 R2 — the machines the threading floor counted. SAMPLE_ROOM unless asked. */
+  setupMode: MachineSetupMode;
   totalMetres: number;
   totalCones: number;
   threadCount: number;
@@ -708,6 +733,56 @@ export function formatThreadLabel(thread: Thread): string {
 // R5 — machine setup cones. No metres anywhere in this section.
 // ---------------------------------------------------------------------------
 
+/** An operation's own machine count — an integer of at least 1, defaulting to 1. */
+function machinesOf(operation: Operation): number {
+  return Number.isInteger(operation.machines) && (operation.machines as number) >= 1
+    ? (operation.machines as number)
+    : 1;
+}
+
+/**
+ * CR-GOTC-04 R1 — the machines that stand in the sample room or on the line, per machine type,
+ * in order of first use. SAMPLE_ROOM is one machine of each type however many operations use
+ * it; PRODUCTION_LINE adds up every operation's own `machines`, because on a line each
+ * operation has its own workstation.
+ *
+ * Unlike the cones, this does not wait for a seam length. A machine stands in the room whether
+ * or not its seam has been measured yet — a PLM sheet imports with no seam lengths at all — so
+ * every operation with a machine type counts. Operations without one have no machine to count.
+ */
+export function allocateMachines(
+  operations: readonly Operation[],
+  machineTypes: readonly MachineType[],
+  mode: MachineSetupMode
+): { allocation: MachineAllocation[]; totalMachines: number } {
+  const machineTypeById = indexById(machineTypes);
+  const byMachineType = new Map<string, MachineAllocation>();
+
+  for (const operation of [...operations].sort((a, b) => a.sequence - b.sequence)) {
+    const machineType = operation.machineTypeId ? machineTypeById.get(operation.machineTypeId) ?? null : null;
+    if (!machineType) continue;
+
+    const machines = mode === 'PRODUCTION_LINE' ? machinesOf(operation) : 1;
+    const existing = byMachineType.get(machineType.id);
+    if (existing) {
+      existing.operationSequences.push(operation.sequence);
+      if (mode === 'PRODUCTION_LINE') existing.machines += machines;
+    } else {
+      byMachineType.set(machineType.id, {
+        machineTypeId: machineType.id,
+        machineTypeName: machineType.name,
+        machineTypeCode: machineType.code,
+        machineTypeColour: machineType.colour,
+        operationSequences: [operation.sequence],
+        machines
+      });
+    }
+  }
+
+  const allocation = [...byMachineType.values()];
+  return { allocation, totalMachines: allocation.reduce((sum, entry) => sum + entry.machines, 0) };
+}
+
 /**
  * SAMPLE_ROOM: one machine per machine type. The first layout an operation gives a machine
  * type is that machine's setup; a later operation that threads the same machine type
@@ -769,10 +844,7 @@ export function machineSetup(
         });
       }
 
-      const machines =
-        Number.isInteger(operation.machines) && (operation.machines as number) >= 1
-          ? (operation.machines as number)
-          : 1;
+      const machines = machinesOf(operation);
       const cones = items.reduce((sum, item) => sum + item.cones, 0) * machines;
 
       groups.push({
@@ -861,7 +933,13 @@ export function machineSetup(
   }
 
   const lines = [...totals.values()].sort((a, b) => b.cones - a.cones || a.key.localeCompare(b.key));
-  return { mode, groups, lines, totalCones: lines.reduce((sum, line) => sum + line.cones, 0) };
+  return {
+    mode,
+    groups,
+    lines,
+    totalCones: lines.reduce((sum, line) => sum + line.cones, 0),
+    ...allocateMachines(operations, machineTypes, mode)
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -874,6 +952,21 @@ export function buildCalculation(input: CalculationInput): Calculation {
 
   const rollup = rollUpByThread(operations, input.machineTypes, input.threads);
 
+  const setupMode = input.setupMode ?? 'SAMPLE_ROOM';
+  const sampleRoom = machineSetup(operations, input.machineTypes, input.threads, 'SAMPLE_ROOM');
+  const productionLine = machineSetup(operations, input.machineTypes, input.threads, 'PRODUCTION_LINE');
+
+  /*
+   * CR-GOTC-04 R2 — the floor under each thread's cones follows where the style is sewn.
+   * SAMPLE_ROOM keeps the roll-up's own floor, which equals the sample-room setup by
+   * construction (vector 22). PRODUCTION_LINE takes the production-line setup's cones for the
+   * same `${threadId}|${colour}` key — every operation's machines threaded at once — and is never
+   * the smaller of the two, since each operation adds at least what its slot already needed.
+   */
+  const productionFloor = new Map(productionLine.lines.map((line) => [line.key, line.cones]));
+  const floorOf = (entry: ThreadRollupEntry): number =>
+    setupMode === 'PRODUCTION_LINE' ? productionFloor.get(entry.key) ?? 0 : entry.threadingCones;
+
   const scaled = rollup.map((entry) => {
     const { metresOrder, metresWithWastage } = applyOrderScaling(
       entry.metresPerGarment,
@@ -884,14 +977,15 @@ export function buildCalculation(input: CalculationInput): Calculation {
       entry,
       metresOrder,
       metresWithWastage,
-      rawCones: rawConeCount(metresWithWastage, entry.thread.coneYieldM)
+      rawCones: rawConeCount(metresWithWastage, entry.thread.coneYieldM),
+      threadingCones: floorOf(entry)
     };
   });
 
   const rounded = applyRounding(
     scaled.map((line) => line.rawCones),
     input.roundingMode,
-    scaled.map((line) => line.entry.threadingCones)
+    scaled.map((line) => line.threadingCones)
   );
 
   const threads: CalculationThread[] = scaled
@@ -909,7 +1003,7 @@ export function buildCalculation(input: CalculationInput): Calculation {
       metresWithWastage: roundTo(line.metresWithWastage, 2),
       rawCones: roundTo(line.rawCones, 2),
       consumptionCones: ceilCones(line.rawCones),
-      threadingCones: line.entry.threadingCones,
+      threadingCones: line.threadingCones,
       cones: rounded.cones[position] ?? 0,
       consumers: line.entry.consumers.map((consumer) => ({
         ...consumer,
@@ -969,6 +1063,7 @@ export function buildCalculation(input: CalculationInput): Calculation {
     quantity: input.quantity,
     wastagePercent: input.wastagePercent,
     roundingMode: input.roundingMode,
+    setupMode,
     totalMetres: roundTo(totalMetres, 2),
     totalCones: rounded.totalCones,
     threadCount: threads.length,
@@ -981,10 +1076,7 @@ export function buildCalculation(input: CalculationInput): Calculation {
     incompleteOperations,
     threads,
     operations: operationRows,
-    machineSetup: {
-      sampleRoom: machineSetup(operations, input.machineTypes, input.threads, 'SAMPLE_ROOM'),
-      productionLine: machineSetup(operations, input.machineTypes, input.threads, 'PRODUCTION_LINE')
-    }
+    machineSetup: { sampleRoom, productionLine }
   };
 }
 

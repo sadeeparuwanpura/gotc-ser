@@ -5,6 +5,7 @@ import {
   getGarments,
   getNextStyleNumber,
   patchGarment,
+  patchGarmentFabrics,
   postApproveGarment,
   postDuplicate,
   postGarment,
@@ -39,6 +40,8 @@ garmentRouter.get('/:id/operations/plm-export', getPlmExport);
 garmentRouter.post('/:id/operations/import-plm', requirePermission('operations'), postPlmImport);
 garmentRouter.patch('/:id/operations/order', requirePermission('operations'), patchOperationOrder);
 garmentRouter.post('/:id/duplicate', requirePermission('info'), postDuplicate);
+// CR-GOTC-04 R4 — fabrics and parts on an existing style: the `fabrics` permission's own job.
+garmentRouter.patch('/:id/fabrics', requirePermission('fabrics'), patchGarmentFabrics);
 garmentRouter.post('/:id/approve', requirePermission('approve'), postApproveGarment);
 garmentRouter.post('/:id/status', requirePermission('approve'), postGarmentStatus);
 garmentRouter.get('/:id', getGarmentById);

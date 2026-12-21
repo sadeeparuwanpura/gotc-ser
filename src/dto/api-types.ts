@@ -11,6 +11,7 @@
 
 import type {
   GarmentStatus,
+  MachineSetupMode,
   OrderStatus,
   PermissionMap,
   PlmSpecField,
@@ -202,6 +203,11 @@ export interface GarmentDTO {
   status: GarmentStatus;
   wastagePercent: number;
   description: string;
+  /**
+   * CR-GOTC-04 R3 — the style's thread matching requirements, entered by hand. `''` when there
+   * are none; clearing it to `''` is how the garment screen deletes it.
+   */
+  threadMatchingRequirements: string;
   fabrics: GarmentFabricDTO[];
   /** The three approval fields are null together — reopening a style clears them. */
   approvedBy: string | null;
@@ -371,6 +377,8 @@ export interface OrderRowDTO {
   sequence: number;
   name: string;
   machineName: string;
+  /** CR-GOTC-04 R2 — the operation's machines when the order was made. 1 on older orders. */
+  machines: number;
   cells: string[];
 }
 
@@ -384,6 +392,11 @@ export interface OrderListItem {
   quantity: number;
   wastagePercent: number;
   roundingMode: RoundingMode;
+  /**
+   * CR-GOTC-04 R2 — made for the sample room (one machine of each type threaded) or the
+   * production line (every operation's machines threaded). Null on orders made before it.
+   */
+  setupMode: MachineSetupMode | null;
   status: OrderStatus;
   totalMetres: number;
   totalCones: number;
@@ -416,6 +429,8 @@ export interface OrderDTO extends OrderListItem {
   maxCells: number;
   /** In sequence order. Empty when the breakdown was complete. */
   incompleteOperations: OrderIncompleteOperationDTO[];
+  /** CR-GOTC-04 R3 — the style's thread matching requirements, frozen with the order. */
+  threadMatchingRequirements: string;
 }
 
 export type OrderStatusCounts = Record<'All' | OrderStatus, number>;

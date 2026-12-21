@@ -42,6 +42,7 @@ function toListItem(order: ConeOrderDocument): OrderListItem {
     quantity: order.quantity,
     wastagePercent: order.wastagePercent,
     roundingMode: order.roundingMode,
+    setupMode: order.setupMode ?? null,
     status: order.status,
     totalMetres: order.totalMetres,
     totalCones: order.totalCones,
@@ -79,6 +80,7 @@ export function toOrderDTO(order: ConeOrderDocument): OrderDTO {
       sequence: row.sequence,
       name: row.name,
       machineName: row.machineName,
+      machines: row.machines ?? 1,
       cells: [...row.cells]
     })),
     maxCells: order.rows.reduce((widest, row) => Math.max(widest, row.cells.length), 0),
@@ -90,7 +92,8 @@ export function toOrderDTO(order: ConeOrderDocument): OrderDTO {
         positionsWithoutThread: operation.completeness.positionsWithoutThread,
         positionsWithoutColour: operation.completeness.positionsWithoutColour
       }
-    }))
+    })),
+    threadMatchingRequirements: order.threadMatchingRequirements ?? ''
   };
 }
 
@@ -168,6 +171,11 @@ export async function getOrder(id: string): Promise<OrderDTO> {
  * does not block the order: whatever threads it already has are counted, its unassigned
  * positions are not, and the operation is frozen into `incompleteOperations` so the order
  * says what it left out. Only a breakdown with nothing to buy is refused.
+ *
+ * CR-GOTC-04 R2 — made for the sample room or the production line. The mode decides only the
+ * threading floor (one machine of each type, or every operation's machines); the quantity is
+ * whatever the caller sends, the style's order quantity when it sends none. Both are frozen,
+ * with the style's thread matching requirements, so the sheet says what it was made for.
  */
 export async function createOrder(body: CreateOrderBody, actor: AuthContext): Promise<OrderDTO> {
   const context = await loadContext(body.garmentId);
@@ -176,8 +184,14 @@ export async function createOrder(body: CreateOrderBody, actor: AuthContext): Pr
   const quantity = body.quantity ?? garment.orderQuantity;
   const wastagePercent = body.wastagePercent ?? garment.wastagePercent;
   const roundingMode = body.roundingMode ?? 'PER_THREAD';
+  const setupMode = body.setupMode ?? 'SAMPLE_ROOM';
 
-  const calculation = calculateFromContext(context, { quantity, wastagePercent, roundingMode });
+  const calculation = calculateFromContext(context, {
+    quantity,
+    wastagePercent,
+    roundingMode,
+    setupMode
+  });
 
   if (context.operations.length === 0) {
     throw HttpError.nothingToOrder('NO_OPERATIONS');
@@ -215,6 +229,7 @@ export async function createOrder(body: CreateOrderBody, actor: AuthContext): Pr
           quantity,
           wastagePercent,
           roundingMode,
+          setupMode,
           status: 'Pending approval',
           lines,
           rows: buildOrderRows(context),
@@ -223,6 +238,7 @@ export async function createOrder(body: CreateOrderBody, actor: AuthContext): Pr
             name: operation.name,
             completeness: operation.completeness
           })),
+          threadMatchingRequirements: garment.threadMatchingRequirements ?? '',
           totalMetres: calculation.totalMetres,
           totalCones: calculation.totalCones,
           createdBy: new Types.ObjectId(actor.userId),

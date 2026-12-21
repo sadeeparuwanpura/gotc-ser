@@ -18,6 +18,8 @@ export interface GarmentAttrs {
   status: GarmentStatus;
   wastagePercent: number;
   description: string;
+  /** CR-GOTC-04 R3 — free text, entered by hand. `''` when there is none. */
+  threadMatchingRequirements: string;
   fabrics: Types.DocumentArray<GarmentFabricAttrs>;
   createdBy: Types.ObjectId | null;
   approvedBy: Types.ObjectId | null;
@@ -70,6 +72,7 @@ const GarmentSchema = new Schema<GarmentAttrs>(
       default: 12
     },
     description: { type: String, trim: true, default: '' },
+    threadMatchingRequirements: { type: String, trim: true, default: '' },
     fabrics: {
       type: [GarmentFabricSchema],
       default: [],

@@ -13,6 +13,7 @@ import { loadMasterData, toDomainOperation } from './calculation.service';
 import type { AuthContext } from '../types/express';
 import type {
   CreateGarmentBody,
+  GarmentFabricsBody,
   GarmentListQuery,
   GarmentStatusBody,
   UpdateGarmentBody
@@ -87,6 +88,8 @@ export async function toGarmentDTO(garment: GarmentDocument): Promise<GarmentDTO
     status: garment.status,
     wastagePercent: garment.wastagePercent,
     description: garment.description,
+    // A style saved before CR-GOTC-04 has no such path stored.
+    threadMatchingRequirements: garment.threadMatchingRequirements ?? '',
     fabrics: garment.fabrics.map((entry) => {
       const fabric = byId.get(entry.fabric.toString());
       return {
@@ -266,6 +269,7 @@ export async function createGarment(
           status: body.status ?? 'Draft',
           wastagePercent: body.wastagePercent,
           description: body.description ?? '',
+          threadMatchingRequirements: body.threadMatchingRequirements ?? '',
           fabrics,
           createdBy: new Types.ObjectId(createdBy)
         }
@@ -300,7 +304,21 @@ export async function updateGarment(id: string, body: UpdateGarmentBody): Promis
   if (body.season !== undefined) garment.season = body.season;
   if (body.sizeRange !== undefined) garment.sizeRange = body.sizeRange;
   if (body.description !== undefined) garment.description = body.description;
+  if (body.threadMatchingRequirements !== undefined) {
+    garment.threadMatchingRequirements = body.threadMatchingRequirements;
+  }
 
+  await garment.save();
+  return toGarmentDTO(garment);
+}
+
+/**
+ * CR-GOTC-04 R4 — a fabric added, re-parted or taken off once the style exists. The whole list
+ * is sent and replaces the old one, checked by the same `resolveFabrics` creation uses.
+ */
+export async function setGarmentFabrics(id: string, body: GarmentFabricsBody): Promise<GarmentDTO> {
+  const garment = await requireGarment(id);
+  garment.set('fabrics', await resolveFabrics(body.fabrics));
   await garment.save();
   return toGarmentDTO(garment);
 }
@@ -395,6 +413,7 @@ export async function duplicateGarment(
           status: 'Draft',
           wastagePercent: source.wastagePercent,
           description: source.description,
+          threadMatchingRequirements: source.threadMatchingRequirements ?? '',
           fabrics: source.fabrics.map((entry) => ({ fabric: entry.fabric, parts: [...entry.parts] })),
           createdBy: new Types.ObjectId(createdBy)
         }

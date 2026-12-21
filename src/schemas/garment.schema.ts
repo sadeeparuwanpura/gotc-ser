@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { GARMENT_STATUSES, ROUNDING_MODES } from '../constants/domain';
+import {
+  GARMENT_STATUSES,
+  MACHINE_SETUP_MODES,
+  ROUNDING_MODES,
+  THREAD_MATCHING_MAX
+} from '../constants/domain';
 import { objectIdSchema, requiredNumber, requiredString } from './common.schema';
 
 const NAME_REQUIRED = 'Garment name is required.';
@@ -32,6 +37,15 @@ const fabricsSchema = z
   })
   .min(1, FABRICS_REQUIRED);
 
+/** CR-GOTC-04 R3 — `''` clears it, which is how the garment screen deletes it. */
+const threadMatchingSchema = z
+  .string()
+  .trim()
+  .max(
+    THREAD_MATCHING_MAX,
+    `Threads matching requirements must be ${THREAD_MATCHING_MAX.toLocaleString('en-US')} characters or fewer.`
+  );
+
 /**
  * Key order matters: zod reports issues in declaration order, and the client shows one
  * message at a time in the order documented in README.md §New garment.
@@ -48,6 +62,7 @@ export const createGarmentBodySchema = z.object({
   sizeRange: z.string().trim().min(1).optional(),
   status: z.enum(GARMENT_STATUSES).optional(),
   description: z.string().trim().optional(),
+  threadMatchingRequirements: threadMatchingSchema.optional(),
   copyOperationsFrom: objectIdSchema.optional()
 });
 
@@ -67,9 +82,18 @@ export const updateGarmentBodySchema = z
     garmentType: z.string().trim().min(1).optional(),
     season: z.string().trim().min(1).optional(),
     sizeRange: z.string().trim().min(1).optional(),
-    description: z.string().trim().optional()
+    description: z.string().trim().optional(),
+    threadMatchingRequirements: threadMatchingSchema.optional()
   })
   .refine((body) => Object.keys(body).length > 0, { message: 'Nothing to update.' });
+
+/**
+ * CR-GOTC-04 R4 — the style's whole fabric list, replacing the one it has: a fabric added,
+ * re-parted or taken off after the style exists. Its own body and route because assigning
+ * fabrics and parts is the `fabrics` permission ("Library CRUD and part assignment"), not
+ * `info`. The rules are creation's: at least one fabric, each once, each with a part.
+ */
+export const garmentFabricsBodySchema = z.object({ fabrics: fabricsSchema });
 
 /**
  * The move a style is asked to make. Whether it is *allowed* is decided by
@@ -93,15 +117,21 @@ export const garmentListQuerySchema = z.object({
   q: z.string().trim().optional()
 });
 
-/** Preview values without saving them to the garment. */
+/**
+ * Preview values without saving them to the garment. `setupMode` (CR-GOTC-04 R2) previews the
+ * cone order a sample room or production line order would make; absent, the floor is the
+ * sample room's, as it has always been.
+ */
 export const calculationQuerySchema = z.object({
   quantity: z.coerce.number().int().min(1).optional(),
   wastagePercent: z.coerce.number().min(0).max(40).optional(),
-  roundingMode: z.enum(ROUNDING_MODES).optional()
+  roundingMode: z.enum(ROUNDING_MODES).optional(),
+  setupMode: z.enum(MACHINE_SETUP_MODES).optional()
 });
 
 export type CreateGarmentBody = z.infer<typeof createGarmentBodySchema>;
 export type UpdateGarmentBody = z.infer<typeof updateGarmentBodySchema>;
+export type GarmentFabricsBody = z.infer<typeof garmentFabricsBodySchema>;
 export type GarmentStatusBody = z.infer<typeof garmentStatusBodySchema>;
 export type GarmentListQuery = z.infer<typeof garmentListQuerySchema>;
 export type CalculationQuery = z.infer<typeof calculationQuerySchema>;

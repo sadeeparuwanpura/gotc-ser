@@ -96,6 +96,18 @@ export const STOCK_STATUSES: readonly OrderStatus[] = ['Ordered', 'Completed'];
 export const ROUNDING_MODES = ['PER_THREAD', 'PER_THREAD_PLUS_SAFETY', 'ORDER_TOTAL'] as const;
 export type RoundingMode = (typeof ROUNDING_MODES)[number];
 
+/**
+ * Where the style is sewn, and so which machines stand threaded at once. The sample room runs
+ * one machine of each type; the production line runs every operation on its own `machines`.
+ * CR-GOTC-01 R5 showed both on the garment screen; CR-GOTC-04 makes the operation breakdown
+ * and the cone order for one or the other.
+ */
+export const MACHINE_SETUP_MODES = ['SAMPLE_ROOM', 'PRODUCTION_LINE'] as const;
+export type MachineSetupMode = (typeof MACHINE_SETUP_MODES)[number];
+
+/** CR-GOTC-04 R3 — the style's free-text thread matching requirements. */
+export const THREAD_MATCHING_MAX = 2000;
+
 /** Allowed status moves. Anything else is 409 INVALID_TRANSITION. */
 export const ORDER_TRANSITIONS: Readonly<Record<OrderStatus, readonly OrderStatus[]>> = {
   Draft: ['Pending approval', 'Approved', 'Rejected'],

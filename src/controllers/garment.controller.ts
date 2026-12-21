@@ -2,6 +2,7 @@ import { idParamSchema } from '../schemas/common.schema';
 import {
   calculationQuerySchema,
   createGarmentBodySchema,
+  garmentFabricsBodySchema,
   garmentListQuerySchema,
   garmentStatusBodySchema,
   updateGarmentBodySchema
@@ -14,6 +15,7 @@ import {
   getGarment,
   listGarments,
   nextStyleNumber,
+  setGarmentFabrics,
   setGarmentStatus,
   updateGarment
 } from '../services/garment.service';
@@ -46,6 +48,12 @@ export const patchGarment = asyncHandler(async (req, res) => {
   const { id } = idParamSchema.parse(req.params);
   const body = updateGarmentBodySchema.parse(req.body);
   res.status(200).json(await updateGarment(id, body));
+});
+
+export const patchGarmentFabrics = asyncHandler(async (req, res) => {
+  const { id } = idParamSchema.parse(req.params);
+  const body = garmentFabricsBodySchema.parse(req.body);
+  res.status(200).json(await setGarmentFabrics(id, body));
 });
 
 export const postApproveGarment = asyncHandler(async (req, res) => {

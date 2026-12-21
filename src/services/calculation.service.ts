@@ -12,7 +12,7 @@ import {
   type Thread as DomainThread
 } from '../domain/threadCalculation';
 import type { OrderRowDTO } from '../dto/api-types';
-import type { RoundingMode } from '../constants/domain';
+import type { MachineSetupMode, RoundingMode } from '../constants/domain';
 import { HttpError } from '../utils/http-error';
 
 /**
@@ -118,6 +118,8 @@ export interface CalculationOverrides {
   quantity?: number;
   wastagePercent?: number;
   roundingMode?: RoundingMode;
+  /** CR-GOTC-04 R2 — whose machines the threading floor counts. SAMPLE_ROOM when absent. */
+  setupMode?: MachineSetupMode;
 }
 
 export function calculateFromContext(
@@ -130,7 +132,8 @@ export function calculateFromContext(
     threads: context.threads,
     quantity: overrides.quantity ?? context.garment.orderQuantity,
     wastagePercent: overrides.wastagePercent ?? context.garment.wastagePercent,
-    roundingMode: overrides.roundingMode ?? 'PER_THREAD'
+    roundingMode: overrides.roundingMode ?? 'PER_THREAD',
+    setupMode: overrides.setupMode ?? 'SAMPLE_ROOM'
   });
 }
 
@@ -160,6 +163,7 @@ export function buildOrderRows(context: CalculationContext): OrderRowDTO[] {
       sequence: operation.sequence,
       name: operation.name,
       machineName: machineType?.name ?? '',
+      machines: operation.machines ?? 1,
       cells: formatPositionSpecs(operation, machineType, context.threads, { upper: true, withCode: true })
     };
   });

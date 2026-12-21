@@ -1,5 +1,12 @@
 import { Schema, Types, model, type HydratedDocument } from 'mongoose';
-import { ORDER_STATUSES, ROUNDING_MODES, type OrderStatus, type RoundingMode } from '../constants/domain';
+import {
+  MACHINE_SETUP_MODES,
+  ORDER_STATUSES,
+  ROUNDING_MODES,
+  type MachineSetupMode,
+  type OrderStatus,
+  type RoundingMode
+} from '../constants/domain';
 import type { OperationCompleteness } from '../domain/threadCalculation';
 
 /** One printed row of the cone-order sheet, frozen at creation so the paper never changes. */
@@ -7,6 +14,8 @@ export interface OrderRowAttrs {
   sequence: number;
   name: string;
   machineName: string;
+  /** CR-GOTC-04 R2 — the operation's machines, printed on a production line order. */
+  machines: number;
   cells: string[];
 }
 
@@ -53,11 +62,15 @@ export interface ConeOrderAttrs {
   quantity: number;
   wastagePercent: number;
   roundingMode: RoundingMode;
+  /** CR-GOTC-04 R2 — whose machines the threading floor counted. Null on older orders. */
+  setupMode: MachineSetupMode | null;
   status: OrderStatus;
   lines: OrderLineAttrs[];
   rows: OrderRowAttrs[];
   /** CR-GOTC-03 R2 — empty on an order made from a complete breakdown, and on older orders. */
   incompleteOperations: OrderIncompleteOperationAttrs[];
+  /** CR-GOTC-04 R3 — the style's thread matching requirements when the order was made. */
+  threadMatchingRequirements: string;
   totalMetres: number;
   totalCones: number;
   createdBy: Types.ObjectId;
@@ -104,6 +117,7 @@ const OrderRowSchema = new Schema<OrderRowAttrs>(
     sequence: { type: Number, required: true },
     name: { type: String, default: '' },
     machineName: { type: String, default: '' },
+    machines: { type: Number, default: 1, min: 1 },
     cells: { type: [String], default: [] }
   },
   { _id: false }
@@ -133,10 +147,13 @@ const ConeOrderSchema = new Schema<ConeOrderAttrs>(
     quantity: { type: Number, required: true, min: 1 },
     wastagePercent: { type: Number, required: true, min: 0, max: 40 },
     roundingMode: { type: String, enum: ROUNDING_MODES, default: 'PER_THREAD' },
+    // Null, not a guess, on orders made before CR-GOTC-04: their sheets print no mode.
+    setupMode: { type: String, enum: MACHINE_SETUP_MODES, default: null },
     status: { type: String, enum: ORDER_STATUSES, default: 'Pending approval', index: true },
     lines: { type: [OrderLineSchema], required: true },
     rows: { type: [OrderRowSchema], required: true },
     incompleteOperations: { type: [OrderIncompleteOperationSchema], default: [] },
+    threadMatchingRequirements: { type: String, default: '' },
     totalMetres: { type: Number, required: true },
     totalCones: { type: Number, required: true },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },

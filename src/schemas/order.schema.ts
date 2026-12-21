@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ORDER_STATUSES, ROUNDING_MODES } from '../constants/domain';
+import { MACHINE_SETUP_MODES, ORDER_STATUSES, ROUNDING_MODES } from '../constants/domain';
 import { objectIdSchema, requiredNumber } from './common.schema';
 
 export const createOrderBodySchema = z.object({
@@ -12,6 +12,12 @@ export const createOrderBodySchema = z.object({
     .max(40, 'Wastage must be between 0 and 40 per cent.')
     .optional(),
   roundingMode: z.enum(ROUNDING_MODES).optional(),
+  // CR-GOTC-04 R2 — absent means SAMPLE_ROOM, the floor every order was built on before.
+  setupMode: z
+    .enum(MACHINE_SETUP_MODES, {
+      errorMap: () => ({ message: 'Choose the sample room or the production line.' })
+    })
+    .optional(),
   note: z.string().trim().optional()
 });
 

@@ -531,3 +531,96 @@ being filled in; it should order whatever has been entered.
   snapshots by design, and a TCO code that changes its lines after approval is the thing this
   repository is built to prevent. If draft orders should keep refreshing until they are
   submitted, that is a `Draft`-only "refresh from garment" action — worth a ticket.
+
+---
+
+## CR-GOTC-04
+
+Five requirements from the factory, 20 Dec 2026:
+
+1. *"Operation breakdown auto generate document create as sample room and production line.
+   With two option."*
+2. *"Create thread cone order auto generate document create as sample room and production line.
+   With two option."*
+3. *"After garment information and fabric, before operation, add new description box to
+   'Threads matching requirements'. It is a manual entry space. Give access to delete after
+   save the style."*
+4. *"Give access to after create garment add new fabric."*
+5. *"Only show include operations according to the style in production line. Do not display
+   all machines."* — with a screenshot of the legend beside the operations heading.
+
+### R1 / R2 — the sample room or the production line
+
+Read as: the two modes CR-GOTC-01 R5 put on the garment screen's Machine setup section now
+decide the two documents GOTC generates. Both buttons ask "sample room or production line?"
+before they generate anything.
+
+- **The mode decides one thing: the threading floor.** `SAMPLE_ROOM` is one machine of each
+  type, each counted once however many operations use it — exactly the floor every order has
+  been built on since "a cone feeds one position". `PRODUCTION_LINE` is every operation on its
+  own `machines`, so STY-4471's operations 5 and 6 are two lock stitches and Epic needs 6 cones
+  on the line, not 4 (`setupMode` on `buildCalculation`; the floor is
+  `machineSetup.productionLine.lines` per `(thread, colour)`). **No metre moves** — consumption
+  is the same however many machines sew it.
+- **The production line floor is never below the sample room's**, so the mode can only add
+  cones: each operation mounts at least what its slot needed in the sample room. On long runs
+  consumption still wins everywhere but the thinnest threads — STY-4471 at 12,000 pcs is 291
+  cones for the sample room's floor and **293** for the line's, Epic being the only line that
+  moves. Pinned in `cr04.test.ts`.
+- **The quantity is the caller's, not the mode's.** A sample room order is for the pieces the
+  sample room will sew — the panel asks, defaulting to 1 — and its cones are then almost
+  entirely the cones to mount (17 on STY-4471). A production line order is for the style's
+  order quantity. The server does not tie the two together: `POST /orders` still takes any
+  `quantity` with either mode.
+- **Absent means `SAMPLE_ROOM`.** `POST /orders` and `GET .../calculation` without a mode
+  behave exactly as before, so every existing caller, figure and test is unchanged. Orders made
+  before CR-GOTC-04 have `setupMode: null` — not back-filled, because "sample room" would be a
+  guess about an order that was usually for bulk — and their sheets print no mode.
+- **A production line order freezes each operation's machines** (`rows[].machines`) and prints
+  them, because they are what made its floor. Older rows read as 1.
+- **The breakdown's MACHINES blocks count a machine before its seam is measured.**
+  `allocateMachines` counts every operation with a machine type; the cones to mount still wait
+  for a seam length, as the threading floor always has. A PLM sheet imports with no seam
+  lengths at all, and a breakdown that listed no machines for it would be wrong.
+
+**An open question, deliberately not decided here:** the garment screen's own headline ("Cones
+to order", the thread requirement table) is still the sample room floor at the order quantity —
+the figure it has always shown. A production line order of the same style can be a few cones
+higher (291 vs 293 on the seed). The order panel previews both before anything is created, so
+nobody is surprised, but if the factory reads the headline as "what the line order will be",
+the headline should switch to `PRODUCTION_LINE`. That changes the pinned seed figures, so it is
+the factory's call, not a side effect of this change.
+
+**Not built:** a sample room with two machines of one type (the sample room is always one of
+each); a rounding-mode choice on the panel (orders are still `PER_THREAD`, as before).
+
+### R3 — threads matching requirements
+
+- **A field on the style**, `threadMatchingRequirements`, free text up to 2,000 characters,
+  written with `info` like the rest of the garment information. It can be entered on the
+  new-garment screen and edited, or deleted, on the garment screen once the style is saved.
+  **Deleting clears it to `''`** — there is no separate record to remove.
+- **Not Admin-only.** CR-GOTC-02 R1 made deleting a *record* — a garment, an order, a thread —
+  an admin's decision. This is a field anyone with `info` can already empty by editing it, so
+  an Admin-only delete button would guard nothing.
+- **Both documents print it**, where the garment screen has it: under the sheet's head, before
+  the operations. **A cone order freezes it** with everything else, so deleting or rewording
+  it on the style never changes an order already raised. Duplicating a style copies it.
+
+### R4 — fabrics after the style is created
+
+- **`PATCH /garments/:id/fabrics`**, the style's whole fabric list, under the **`fabrics`**
+  permission. The Roles screen has always described that permission as "Library CRUD and part
+  assignment", but assigning parts on an existing style was only possible through
+  `PATCH /garments/:id`, which needs `info` — so the fabric technician could not do the one job
+  the matrix gives them. A separate route keeps `PATCH /garments/:id` exactly as it was.
+- **The rules are creation's**, through the same `resolveFabrics`: at least one fabric, each
+  once, each with at least one part, every fabric real.
+- **Removing a fabric from a style is not a CR-GOTC-02 delete.** The fabric stays in the
+  library; only its parts on that style go. The screen keeps at least one.
+
+### R5 — the operations legend
+
+Client only: the legend beside the operations heading lists the machine types this style's
+operations use (`calculation.machineTypesUsed`, in sequence order) instead of the whole
+library. Every operation's machine select still offers the whole library.

@@ -151,8 +151,9 @@ Base path `/api`. Everything except `/api/health` and `/api/auth/*` needs the se
 | `POST`/`PATCH` | `/fabrics…` | `fabrics` |
 | `GET` | `/garments` · `/garments/next-style-number` · `/garments/:id` | signed in |
 | `POST`/`PATCH` | `/garments…`, `/garments/:id/duplicate` | `info` |
+| `PATCH` | `/garments/:id/fabrics` — the style's whole fabric list (CR-GOTC-04) | `fabrics` |
 | `DELETE` | `/garments/:id` · `/orders/:id` · `/threads/:id` · `/machine-types/:id` · `/fabrics/:id` · `/tex-counts/:id` | **Admin role only** (CR-GOTC-02) |
-| `GET` | `/garments/:id/calculation?quantity=&wastagePercent=&roundingMode=` | signed in |
+| `GET` | `/garments/:id/calculation?quantity=&wastagePercent=&roundingMode=&setupMode=` | signed in |
 | `GET` | `/garments/:id/operations` | signed in |
 | `POST` | `/garments/:id/operations` | `operations` |
 | `GET` | `/garments/:id/operations/template` | signed in |
@@ -224,7 +225,8 @@ Rounding modes: `PER_THREAD` (default, `ceil` per thread, sum) · `PER_THREAD_PL
 order creation, stored on the order and printed on the sheet.
 
 **Cone orders are snapshots.** `POST /orders` freezes identity, quantity, wastage, rounding
-mode, `rows`, `lines`, totals and — since CR-GOTC-03 — `incompleteOperations`. Editing the
+mode, `rows`, `lines`, totals, `incompleteOperations` (CR-GOTC-03) and — since CR-GOTC-04 —
+`setupMode`, each row's `machines` and the style's `threadMatchingRequirements`. Editing the
 garment afterwards never changes an order that already exists.
 
 ### CR-GOTC-01 — colour, two threads per position, machine setup
@@ -286,6 +288,26 @@ migration this shipped with.
 
 See `NOTES.md` §CR-GOTC-03.
 
+### CR-GOTC-04 — sample room or production line, thread matching, fabrics after creation
+
+- **R1/R2** — the operation breakdown and the cone order are each made for the sample room or
+  the production line (`MACHINE_SETUP_MODES`). `buildCalculation` takes `setupMode`, which
+  decides only the threading floor: `SAMPLE_ROOM` (the default, and the floor every order was
+  built on before) counts one machine of each type once; `PRODUCTION_LINE` takes
+  `machineSetup.productionLine` per `(thread, colour)` — every operation's `machines` threaded
+  at once. Metres never move. `GET .../calculation?setupMode=` previews either;
+  `POST /orders { setupMode?, quantity? }` stores it as `OrderDTO.setupMode` (null on older
+  orders) and each row's `machines`. Each `MachineSetup` also carries `allocation` (machines
+  per machine type: 1 in the sample room, `Σ machines` on the line) and `totalMachines`.
+- **R3** — `GarmentDTO.threadMatchingRequirements`: free text up to 2,000 characters, on
+  `POST`/`PATCH /garments` (`info`); `''` deletes it. Duplicated with the style; frozen on
+  every cone order made after it is entered.
+- **R4** — `PATCH /garments/:id/fabrics { fabrics: [{ fabricId, parts }] }` replaces the
+  style's fabric list after creation, under the `fabrics` permission ("library CRUD and part
+  assignment"), with the creation rules: at least one, each once, each with a part.
+
+See `NOTES.md` §CR-GOTC-04.
+
 ---
 
 ## Tests
@@ -304,6 +326,10 @@ npm test
 - `src/test/cr03.test.ts` — CR-GOTC-03: the Tex counts tab and its guards, Tex on threads,
   calculations and order snapshots, Tex in PLM thread matching, and an order built from an
   incomplete breakdown through to completion.
+- `src/test/cr04.test.ts` — CR-GOTC-04: sample room and production line orders and previews
+  (291 and 293 cones on the seed), an operation's machines reaching the production line floor,
+  thread matching requirements entered, deleted, frozen and duplicated, and fabrics added to
+  an existing style under the `fabrics` permission.
 
 See `NOTES.md` for decisions taken, gaps in the specification, and what was deliberately
 left out of phase 1.
