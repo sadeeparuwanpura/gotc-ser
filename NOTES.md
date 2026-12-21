@@ -583,13 +583,23 @@ before they generate anything.
   for a seam length, as the threading floor always has. A PLM sheet imports with no seam
   lengths at all, and a breakdown that listed no machines for it would be wrong.
 
-**An open question, deliberately not decided here:** the garment screen's own headline ("Cones
-to order", the thread requirement table) is still the sample room floor at the order quantity —
-the figure it has always shown. A production line order of the same style can be a few cones
-higher (291 vs 293 on the seed). The order panel previews both before anything is created, so
-nobody is surprised, but if the factory reads the headline as "what the line order will be",
-the headline should switch to `PRODUCTION_LINE`. That changes the pinned seed figures, so it is
-the factory's call, not a side effect of this change.
+**Decided by the factory, 21 Dec — the garment's thread requirement is the production line's.**
+This shipped with the garment screen's headline ("Cones to order", the thread requirement
+table) still on the sample room floor at the order quantity, flagged as an open question,
+because a production line order of the same style can be a few cones higher (291 vs 293 on the
+seed). The factory answered: *"Thread requirement 4 remove and replace it to Production Thread
+Requirement (this column include Production line — machine per operation thread
+requirement)."* So:
+
+- The garment screen asks for `setupMode=PRODUCTION_LINE`: the section is now **Production
+  thread requirement**, "Cones to order" reads 293 on the seed, and the production line order
+  is exactly that figure.
+- `GET /garments` costs each style in `PRODUCTION_LINE` too, so the library's cone column and
+  the garment screen agree (pinned in `cr04.test.ts`).
+- **The API defaults did not move.** `GET .../calculation` and `POST /orders` without a mode are
+  still the sample room floor, so every existing caller and pinned figure (291 in the domain and
+  API tests) is untouched; the screens ask for what they show. A sample room order is still
+  made from its own card, at its own pieces.
 
 **Not built:** a sample room with two machines of one type (the sample room is always one of
 each); a rounding-mode choice on the panel (orders are still `PER_THREAD`, as before).

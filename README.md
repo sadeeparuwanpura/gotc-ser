@@ -299,6 +299,9 @@ See `NOTES.md` §CR-GOTC-03.
   `POST /orders { setupMode?, quantity? }` stores it as `OrderDTO.setupMode` (null on older
   orders) and each row's `machines`. Each `MachineSetup` also carries `allocation` (machines
   per machine type: 1 in the sample room, `Σ machines` on the line) and `totalMachines`.
+  Since 21 Dec the garment screen's figures are the **production thread requirement** (it asks
+  for `PRODUCTION_LINE`), and `GET /garments` costs `totalCones` the same way; the API defaults
+  stay `SAMPLE_ROOM`.
 - **R3** — `GarmentDTO.threadMatchingRequirements`: free text up to 2,000 characters, on
   `POST`/`PATCH /garments` (`info`); `''` deletes it. Duplicated with the style; frozen on
   every cone order made after it is entered.

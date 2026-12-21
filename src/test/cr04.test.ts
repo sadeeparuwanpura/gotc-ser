@@ -113,6 +113,13 @@ describe('CR-GOTC-04 R2 — a cone order for the sample room or the production l
     expect(register.items.find((item) => item.id === order.id)?.setupMode).toBe('PRODUCTION_LINE');
   });
 
+  it('shows the production thread requirement in the garment library, as the garment screen does', async () => {
+    const library = body<GarmentListResponse>(await admin.get('/api/garments?q=STY-4471').expect(200));
+    const line = await calculation(styleId['STY-4471'] ?? '', '?setupMode=PRODUCTION_LINE');
+    expect(library.items[0]?.totalCones).toBe(293);
+    expect(library.items[0]?.totalCones).toBe(line.totalCones);
+  });
+
   it('orders a sample run for the sample room at the pieces asked for', async () => {
     const garmentId = styleId['STY-4471'] ?? '';
     const preview = await calculation(garmentId, '?setupMode=SAMPLE_ROOM&quantity=3');

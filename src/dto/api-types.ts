@@ -170,7 +170,10 @@ export interface GarmentListItem {
   approvedByName: string | null;
   operationCount: number;
   machineTypesUsed: MachineTypeToken[];
-  /** PER_THREAD preview; null when nothing is assignable. */
+  /**
+   * PER_THREAD preview of the production thread requirement (PRODUCTION_LINE floor, since
+   * CR-GOTC-04) — the garment screen's "Cones to order". Null when nothing is assignable.
+   */
   totalCones: number | null;
   orderCount: number;
 }

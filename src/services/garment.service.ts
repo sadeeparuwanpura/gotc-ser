@@ -161,13 +161,16 @@ export async function listGarments(query: GarmentListQuery): Promise<GarmentList
   const items = garments.map((garment) => {
     const id = garment._id.toHexString();
     const garmentOperations = operationsByGarment.get(id) ?? [];
+    // CR-GOTC-04 R2 (21 Dec) — the production thread requirement, the same figure the garment
+    // screen shows as "Cones to order", so the library and the screen agree.
     const calculation = buildCalculation({
       operations: garmentOperations,
       machineTypes: master.machineTypes,
       threads: master.threads,
       quantity: garment.orderQuantity,
       wastagePercent: garment.wastagePercent,
-      roundingMode: 'PER_THREAD'
+      roundingMode: 'PER_THREAD',
+      setupMode: 'PRODUCTION_LINE'
     });
 
     return {
