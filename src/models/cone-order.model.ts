@@ -53,7 +53,7 @@ export interface OrderLineAttrs {
   remainingCones: number | null;
   /**
    * CR-GOTC-06 — the line's metres per body part, frozen with the order. Empty on an order made
-   * before it: which body parts it was for was never recorded, so its sheet prints "—".
+   * before it; its sheet takes the names from the style's breakdown instead (CR-GOTC-07 R2).
    */
   bodyParts: BodyPartMetres[];
 }

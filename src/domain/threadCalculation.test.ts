@@ -4,6 +4,7 @@ import {
   applyOrderScaling,
   applyRounding,
   bodyPartOf,
+  bodyPartOrder,
   buildCalculation,
   distinctThreadCodes,
   formatPositionSpecs,
@@ -1273,7 +1274,7 @@ describe('CR-GOTC-06 — body parts', () => {
     expect(bodyPartOf(inPart(operation, '  short   Sleeve '))).toBe('SHORT SLEEVE');
   });
 
-  it('splits a thread’s metres by body part in order of first use, adding up to the line', () => {
+  it('splits a thread’s metres by body part, adding up to the line', () => {
     const { threads } = calculate([
       inPart(op('a', 1, 'Attach sleeve', 'ls1', 50, ls1Threads), 'SLEEVE'),
       inPart(op('b', 2, 'Join neck band', 'ls1', 30, ls1Threads), 'NECK'),
@@ -1286,6 +1287,25 @@ describe('CR-GOTC-06 — body parts', () => {
       { bodyPart: 'SLEEVE', metresWithWastage: 1925 },
       { bodyPart: 'NECK', metresWithWastage: 825 }
     ]);
+  });
+
+  it('CR-GOTC-07 — orders body parts by the breakdown, with none entered last', () => {
+    const operations = [
+      inPart(op('d', 4, 'Hem body', 'ls1', 40, ls1Threads), 'BODY'),
+      inPart(op('a', 1, 'Attach label', 'ls1', 10, ls1Threads)),
+      inPart(op('c', 3, 'Join neck band', 'ls1', 30, ls1Threads, { colourCode: 'NAVY' }), 'NECK'),
+      inPart(op('b', 2, 'Attach sleeve', 'ls1', 50, ls1Threads), 'SLEEVE'),
+      inPart(op('e', 5, 'Hem sleeve', 'ls1', 20, ls1Threads, { colourCode: 'NAVY' }), 'Sleeve')
+    ];
+    expect(bodyPartOrder(operations)).toEqual(['SLEEVE', 'NECK', 'BODY', '']);
+    expect(bodyPartOrder([])).toEqual([]);
+
+    // NAVY starts on the neck and only then sews the sleeve; the breakdown reaches SLEEVE first.
+    const parts = new Map(
+      calculate(operations).threads.map((thread) => [thread.colour, thread.bodyParts.map((part) => part.bodyPart)])
+    );
+    expect(parts.get('NAVY')).toEqual(['SLEEVE', 'NECK']);
+    expect(parts.get('WHITE')).toEqual(['SLEEVE', 'BODY', '']);
   });
 
   it('never changes a total: the same operations without body parts buy the same cones', () => {

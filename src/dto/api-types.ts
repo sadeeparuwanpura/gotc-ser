@@ -379,10 +379,16 @@ export interface OrderLineDTO {
   /** CR-GOTC-02 R2 — counted when production closed. Null until the order is completed. */
   remainingCones: number | null;
   /**
-   * CR-GOTC-06 — the line's metres per body part, frozen with the order, in order of first use.
+   * CR-GOTC-06 — the line's metres per body part, frozen with the order, in breakdown order.
    * Empty on an order made before it. Cones stay on the line: they are bought per thread.
    */
   bodyParts: BodyPartMetres[];
+  /**
+   * CR-GOTC-07 R2 — the body parts the purchase summary prints on the line, in breakdown order.
+   * What the order recorded; where it recorded none, or not all, the style's operation breakdown
+   * fills them in. Names only — no figure on the order is touched. Empty when neither knows.
+   */
+  bodyPartNames: string[];
 }
 
 export interface OrderRowDTO {
@@ -604,6 +610,11 @@ export interface ThreadSummaryItem {
   operationsWithoutSeamLength: number;
   /** Operations with a thread but no body part — the summary shows "—" for them. */
   operationsWithoutBodyPart: number;
+  /**
+   * CR-GOTC-07 R1 — the body parts `lines` sew, in the order the operation breakdown reaches
+   * them. `''` (no body part entered) is last. The summary lists its rows in this order.
+   */
+  bodyPartOrder: string[];
   lines: ThreadSummaryLineDTO[];
 }
 

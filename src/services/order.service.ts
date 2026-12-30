@@ -8,7 +8,8 @@ import {
 import {
   ConeOrderModel,
   type ConeOrderAttrs,
-  type ConeOrderDocument
+  type ConeOrderDocument,
+  type OrderLineAttrs
 } from '../models/cone-order.model';
 import { nextConeOrderCode } from '../models/counter.model';
 import type {
@@ -20,7 +21,13 @@ import type {
 import { HttpError } from '../utils/http-error';
 import { escapeRegex } from '../utils/regex';
 import { withTransaction, sessionOption } from '../utils/transaction';
-import { buildOrderRows, calculateFromContext, loadContext } from './calculation.service';
+import {
+  buildOrderRows,
+  calculateFromContext,
+  loadBreakdownBodyParts,
+  loadContext,
+  type BreakdownBodyParts
+} from './calculation.service';
 import type { AuthContext } from '../types/express';
 import type {
   CreateOrderBody,
@@ -57,7 +64,39 @@ function toListItem(order: ConeOrderDocument): OrderListItem {
   };
 }
 
-export function toOrderDTO(order: ConeOrderDocument): OrderDTO {
+/** How a line is matched to a count, or to the breakdown: by thread and colour. */
+function lineKey(line: OrderLineAttrs): string {
+  return `${line.thread.toString()}|${(line.colour ?? '').trim().toUpperCase()}`;
+}
+
+/** The order recorded no body part for some, or all, of this line's metres. */
+function hasBodyPartGap(line: OrderLineAttrs): boolean {
+  const parts = line.bodyParts ?? [];
+  return parts.length === 0 || parts.some((part) => part.bodyPart === '');
+}
+
+/**
+ * CR-GOTC-07 R2 — the body parts printed on a line. What the order recorded is always kept; the
+ * breakdown only fills a gap, and only for the same thread in the same colour — never a guess.
+ */
+function bodyPartNames(line: OrderLineAttrs, breakdown: BreakdownBodyParts | null): string[] {
+  const recorded = (line.bodyParts ?? []).map((part) => part.bodyPart).filter((bodyPart) => bodyPart !== '');
+  if (!breakdown || !hasBodyPartGap(line)) return recorded;
+
+  const rank = (bodyPart: string): number => {
+    const position = breakdown.order.indexOf(bodyPart);
+    return position === -1 ? breakdown.order.length : position;
+  };
+  return [...new Set([...recorded, ...(breakdown.byThread.get(lineKey(line)) ?? [])])].sort(
+    (a, b) => rank(a) - rank(b)
+  );
+}
+
+async function toOrderDTO(order: ConeOrderDocument): Promise<OrderDTO> {
+  // Read only for an order with something to fill, so a fully recorded one never depends on it.
+  const breakdown = order.lines.some(hasBodyPartGap)
+    ? await loadBreakdownBodyParts(order.garment.toString())
+    : null;
   return {
     ...toListItem(order),
     lines: order.lines.map((line) => ({
@@ -78,7 +117,8 @@ export function toOrderDTO(order: ConeOrderDocument): OrderDTO {
       bodyParts: (line.bodyParts ?? []).map((part) => ({
         bodyPart: part.bodyPart,
         metresWithWastage: part.metresWithWastage
-      }))
+      })),
+      bodyPartNames: bodyPartNames(line, breakdown)
     })),
     rows: order.rows.map((row) => ({
       sequence: row.sequence,
@@ -336,12 +376,10 @@ function applyRemaining(order: ConeOrderDocument, body: RemainingBody): void {
     counted.set(key, entry.cones);
   }
 
-  const keyOf = (line: ConeOrderDocument['lines'][number]): string =>
-    `${line.thread.toString()}|${line.colour.trim().toUpperCase()}`;
   const label = (line: ConeOrderDocument['lines'][number]): string =>
     `${threadName(line)}${line.colour ? ` ${line.colour}` : ''}`;
 
-  const known = new Set(order.lines.map(keyOf));
+  const known = new Set(order.lines.map(lineKey));
   for (const key of counted.keys()) {
     if (!known.has(key)) {
       throw HttpError.validation(`That thread is not on ${order.code}.`, { key });
@@ -349,7 +387,7 @@ function applyRemaining(order: ConeOrderDocument, body: RemainingBody): void {
   }
 
   for (const line of order.lines) {
-    const cones = counted.get(keyOf(line));
+    const cones = counted.get(lineKey(line));
     if (cones === undefined) {
       throw HttpError.validation(`Enter the cones left for ${label(line)}.`);
     }
@@ -361,7 +399,7 @@ function applyRemaining(order: ConeOrderDocument, body: RemainingBody): void {
   }
 
   for (const line of order.lines) {
-    line.remainingCones = roundTo(counted.get(keyOf(line)) ?? 0, 2);
+    line.remainingCones = roundTo(counted.get(lineKey(line)) ?? 0, 2);
   }
   order.markModified('lines');
   if (body.note !== undefined) order.note = body.note;

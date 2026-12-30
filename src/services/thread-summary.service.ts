@@ -1,5 +1,5 @@
 import { GarmentModel, type GarmentDocument } from '../models/garment.model';
-import { bodyPartOf } from '../domain/threadCalculation';
+import { bodyPartOf, bodyPartOrder } from '../domain/threadCalculation';
 import type { ThreadSummaryItem, ThreadSummaryResponse } from '../dto/api-types';
 import type { ListQuery } from '../schemas/common.schema';
 import { HttpError } from '../utils/http-error';
@@ -19,8 +19,8 @@ function toSummary(garment: GarmentDocument, figures: GarmentFigures | undefined
   const calculation = figures?.calculation;
   const threads = calculation?.threads ?? [];
 
-  const bodyParts = new Set(threads.flatMap((thread) => thread.bodyParts.map((part) => part.bodyPart)));
-  bodyParts.delete('');
+  const sewn = new Set(threads.flatMap((thread) => thread.bodyParts.map((part) => part.bodyPart)));
+  const partOrder = bodyPartOrder(operations).filter((bodyPart) => sewn.has(bodyPart));
   const colours = new Set(threads.map((thread) => thread.colour));
   colours.delete('');
   const threaded = new Set(threads.flatMap((thread) => thread.consumers.map((consumer) => consumer.operationId)));
@@ -35,7 +35,7 @@ function toSummary(garment: GarmentDocument, figures: GarmentFigures | undefined
     wastagePercent: garment.wastagePercent,
     threadCount: new Set(threads.map((thread) => thread.threadId)).size,
     colourCount: colours.size,
-    bodyPartCount: bodyParts.size,
+    bodyPartCount: partOrder.filter((bodyPart) => bodyPart !== '').length,
     totalMetres: calculation?.totalMetres ?? 0,
     totalCones: calculation?.totalCones ?? 0,
     operationCount: operations.length,
@@ -44,6 +44,7 @@ function toSummary(garment: GarmentDocument, figures: GarmentFigures | undefined
     operationsWithoutBodyPart: operations.filter(
       (operation) => bodyPartOf(operation) === '' && threaded.has(operation.id)
     ).length,
+    bodyPartOrder: partOrder,
     lines: threads.map((thread) => ({
       key: thread.key,
       threadId: thread.threadId,

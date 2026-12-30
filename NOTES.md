@@ -693,7 +693,8 @@ factory** that nothing else stood right of the cut or left of BODY PART.
   to the order. No total moved: 293 and 1,439,048 m on STY-4471, pinned in the domain tests.
 - **Orders freeze the split** (`lines[].bodyParts`), like everything else on them. An order made
   before this has none and prints "—" on one row per thread: which body parts it was for was never
-  recorded, and it is not rebuilt from today's operations. No migration.
+  recorded, and it is not rebuilt from today's operations. No migration. *(The "—" is superseded by
+  CR-GOTC-07 R2: the names, and only the names, are now filled from the breakdown.)*
 - **`GET /thread-summary`** lists styles (searched and paged as the garment library is) with every
   thread variation. It and `GET /garments` now cost a page through one function,
   `calculateGarments` (production line, per thread), so the library, the garment screen and the
@@ -718,3 +719,31 @@ Not built, and worth asking about:
   Excel.
 - A fixed body part list. The field suggests, but takes any word, because the PLM's own headings
   vary ("SLEEVE DART -SHORT SLEEVE").
+
+## CR-GOTC-07
+
+From the factory, 30 Dec 2026 (WhatsApp, with pictures of the thread summary and of a purchase
+summary whose BODY PART column was all "—"):
+
+1. *"arrange body part order according to the operation breakdown."*
+2. *"purchase summary filled data from operation breakdown. one line filled with comma. Example -
+   sleeve,body..etc like that."*
+
+- **R1 — the breakdown decides the order.** `bodyPartOrder` lists a style's body parts as its
+  operations first reach them, and `ThreadSummaryItem.bodyPartOrder` carries it. The summary and its
+  Excel sheet now list every SLEEVE thread, then every NECK thread, instead of thread by thread. A
+  part the breakdown returns to later keeps its first place. Operations with no body part come last
+  wherever they sit. Within a body part the threads keep their order, most cones first.
+- A thread's own `bodyParts` follow the same order, not the thread's order of first use, so an
+  order made from now on freezes them that way.
+- **R2 — one line per thread and colour** on the purchase summary, its body parts joined by commas,
+  with the line's whole metres and cones. `OrderLineDTO.bodyPartNames` is what it prints.
+- **A gap is filled from the breakdown as it stands now.** An order made before its style had body
+  parts recorded none, or not all. For those lines the names come from the style's operations, matched
+  by thread **and** colour. This relaxes "the paper never changes" for this one label: no metre, cone
+  or row is touched, nothing is written back, and it applies at any status. A line that recorded all
+  its body parts never changes, and a recorded name is never dropped.
+- **No match, no guess.** If the style no longer uses that thread in that colour, the line stays "—".
+- If a part is renamed on the style after an order recorded only some of its parts, that order's line
+  shows both names.
+- No migration, and no total moved.

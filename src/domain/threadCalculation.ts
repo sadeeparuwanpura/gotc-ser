@@ -141,7 +141,7 @@ export interface ThreadRollupEntry {
    * in another (R1), the slot needs the larger of the two, not their sum.
    */
   threadingCones: number;
-  /** CR-GOTC-06 — `metresPerGarment` split by body part, in order of first use. */
+  /** CR-GOTC-06 — `metresPerGarment` split by body part, in `bodyPartOrder`. */
   bodyParts: { bodyPart: string; metresPerGarment: number }[];
 }
 
@@ -181,7 +181,7 @@ export interface CalculationThread {
   cones: number;
   consumers: ThreadConsumer[];
   /**
-   * CR-GOTC-06 — `metresWithWastage` split by body part, in order of first use. Metres only:
+   * CR-GOTC-06 — `metresWithWastage` split by body part, in `bodyPartOrder`. Metres only:
    * cones are bought per thread and colour, and one cone sews every body part that uses it, so
    * a cone count per body part would add up to more than there is to buy.
    */
@@ -387,6 +387,15 @@ export function bodyPartOf(operation: Operation): string {
   return (operation.section ?? '').trim().replace(/\s+/g, ' ').toUpperCase();
 }
 
+/**
+ * CR-GOTC-07 R1 — a style's body parts in the order its operation breakdown first reaches them.
+ * Operations with no body part come last, wherever they sit: `''` is a gap, not a place.
+ */
+export function bodyPartOrder(operations: readonly Operation[]): string[] {
+  const parts = new Set([...operations].sort((a, b) => a.sequence - b.sequence).map(bodyPartOf));
+  return parts.delete('') ? [...parts, ''] : [...parts];
+}
+
 // ---------------------------------------------------------------------------
 // Step 1 — metres per position, per garment
 // ---------------------------------------------------------------------------
@@ -522,9 +531,13 @@ export function rollUpByThread(
     }
   }
 
+  // The breakdown's order, not the thread's own: a thread that starts on the neck and comes back
+  // to the sleeve still lists SLEEVE first when the breakdown does.
+  const partOrder = bodyPartOrder(ordered);
   for (const [key, entry] of rollup) {
     const slots = mountedSlots.get(key);
     entry.threadingCones = slots ? [...slots.values()].reduce((sum, value) => sum + value, 0) : 0;
+    entry.bodyParts.sort((a, b) => partOrder.indexOf(a.bodyPart) - partOrder.indexOf(b.bodyPart));
   }
 
   return [...rollup.values()];

@@ -337,6 +337,16 @@ counted with `PATCH /orders/:id/line-count`. Every grouping's `totals` equal `GE
 
 See `NOTES.md` §CR-GOTC-06.
 
+### CR-GOTC-07 — body parts follow the operation breakdown
+
+- **R1** — each style on `GET /thread-summary` carries `bodyPartOrder`: its body parts as the
+  breakdown first reaches them, `''` (none entered) last. The Excel export lists its rows in it.
+- **R2** — order lines carry `bodyPartNames`, for the purchase summary's one line per thread
+  ("SLEEVE, NECK, BODY"). What the order did not record is filled from the style's breakdown, by
+  thread and colour. `bodyParts` stays exactly what was frozen.
+
+See `NOTES.md` §CR-GOTC-07.
+
 ---
 
 ## Tests
@@ -365,6 +375,9 @@ npm test
 - `src/test/cr06.test.ts` — CR-GOTC-06: the body part of an operation, the thread summary agreeing
   with the garment screen and the library, its Excel sheet, the split frozen on an order, older
   orders without it, brand-first names, and importing old and new template labels.
+- `src/test/cr07.test.ts` — CR-GOTC-07: body parts in the breakdown's order on the summary and its
+  Excel sheet, following a reorder; and the purchase summary's names filled from the breakdown
+  without changing a figure, a recorded name or the stored order.
 
 See `NOTES.md` for decisions taken, gaps in the specification, and what was deliberately
 left out of phase 1.

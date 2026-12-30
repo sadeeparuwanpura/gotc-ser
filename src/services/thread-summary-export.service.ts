@@ -6,7 +6,8 @@ import { getThreadSummaryFor } from './thread-summary.service';
  * CR-GOTC-06 R4 — one style's thread summary as an Excel sheet, in the factory's own format:
  * BODY PART | THREAD | TICKET | TEX | COMPOSITION | COLOUR | TOTAL METRES | CONES.
  *
- * One row per body part and thread, with nothing merged, so the sheet sorts and filters. Cones
+ * One row per body part and thread, body parts in the operation breakdown's order (CR-GOTC-07
+ * R1), with nothing merged, so the sheet sorts and filters. Cones
  * are bought per thread and colour, not per body part, so they sit on the thread's first row
  * only — repeating them would make the column add up to more than there is to buy.
  */
@@ -89,19 +90,23 @@ export async function buildThreadSummaryExport(garmentId: string): Promise<Threa
   const headerRow = header.number;
   const firstDataRow = headerRow + 1;
 
-  for (const line of summary.lines) {
-    line.bodyParts.forEach((part, index) => {
+  const conesShown = new Set<string>();
+  for (const bodyPart of summary.bodyPartOrder) {
+    for (const line of summary.lines) {
+      const part = line.bodyParts.find((candidate) => candidate.bodyPart === bodyPart);
+      if (!part) continue;
       sheet.addRow([
-        part.bodyPart || NONE,
+        bodyPart || NONE,
         line.brand,
         line.ticket,
         line.tex ?? NONE,
         line.composition,
         line.colour || NONE,
         part.metresWithWastage,
-        index === 0 ? line.cones : null
+        conesShown.has(line.key) ? null : line.cones
       ]);
-    });
+      conesShown.add(line.key);
+    }
   }
   if (summary.lines.length === 0) {
     sheet.addRow(['No threads on this style yet.']);

@@ -4,8 +4,10 @@ import { TexCountModel } from '../models/tex-count.model';
 import { ThreadModel } from '../models/thread.model';
 import { GarmentModel, type GarmentDocument } from '../models/garment.model';
 import {
+  bodyPartOrder,
   buildCalculation,
   formatPositionSpecs,
+  rollUpByThread,
   type Calculation,
   type MachineType as DomainMachineType,
   type Operation as DomainOperation,
@@ -197,6 +199,34 @@ export async function calculateGarments(
       ];
     })
   );
+}
+
+export interface BreakdownBodyParts {
+  /** Every body part of the style, in breakdown order. */
+  order: string[];
+  /** The named body parts each `${threadId}|${colour}` sews. */
+  byThread: Map<string, string[]>;
+}
+
+/**
+ * CR-GOTC-07 R2 — which body parts each thread of a style sews, by its breakdown as it stands
+ * now. Empty when the style has no operations left, never a refusal: its orders still open.
+ */
+export async function loadBreakdownBodyParts(garmentId: string): Promise<BreakdownBodyParts> {
+  const [documents, master] = await Promise.all([
+    OperationModel.find({ garment: garmentId }).sort({ sequence: 1 }),
+    loadMasterData()
+  ]);
+  const operations = documents.map(toDomainOperation);
+  return {
+    order: bodyPartOrder(operations),
+    byThread: new Map(
+      rollUpByThread(operations, master.machineTypes, master.threads).map((entry) => [
+        entry.key,
+        entry.bodyParts.map((part) => part.bodyPart).filter((bodyPart) => bodyPart !== '')
+      ])
+    )
+  };
 }
 
 /**
