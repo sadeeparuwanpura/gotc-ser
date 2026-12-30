@@ -113,8 +113,8 @@ beforeAll(async () => {
   const gramax = threads.find((thread) => thread.brand === 'Gramax');
   const surfilor = threads.find((thread) => thread.brand === 'Surfilor');
   if (!gramax || !surfilor) throw new Error('Fixture is missing the seeded Gramax / Surfilor threads.');
-  gramaxLabel = `${gramax.ticket} ${gramax.brand} · ${gramax.composition} · ${gramax.coneYieldM} m`;
-  surfilorLabel = `${surfilor.ticket} ${surfilor.brand} · ${surfilor.composition} · ${surfilor.coneYieldM} m`;
+  gramaxLabel = `${gramax.brand} ${gramax.ticket} · ${gramax.composition} · ${gramax.coneYieldM} m`;
+  surfilorLabel = `${surfilor.brand} ${surfilor.ticket} · ${surfilor.composition} · ${surfilor.coneYieldM} m`;
 }, 120_000);
 
 afterAll(async () => {
@@ -187,6 +187,7 @@ describe('excel import (CR-GOTC-01 R2/R3)', () => {
     const headerRow = operations.getRow(1).values as unknown[];
     expect(headerRow.slice(1)).toEqual([
       'Seq',
+      'Body part',
       'Operation',
       'Machine type',
       'Seam cm',
@@ -208,19 +209,26 @@ describe('excel import (CR-GOTC-01 R2/R3)', () => {
       'Bobbin colour'
     ]);
 
-    // H = "Needle threads" — one of the folded, hidden per-position columns.
-    expect(operations.getColumn('H').hidden).toBe(true);
-    // G = "Needle thread" — not folded.
-    expect(operations.getColumn('G').hidden).toBe(false);
+    // I = "Needle threads" — one of the folded, hidden per-position columns.
+    expect(operations.getColumn('I').hidden).toBe(true);
+    // H = "Needle thread" — not folded.
+    expect(operations.getColumn('H').hidden).toBe(false);
 
-    expect(operations.getCell('C2').dataValidation?.type).toBe('list');
-    expect(operations.getCell('C2').dataValidation?.formulae).toEqual([`'Machine types'!$A$2:$A$7`]);
+    expect(operations.getCell('D2').dataValidation?.type).toBe('list');
+    expect(operations.getCell('D2').dataValidation?.formulae).toEqual([`'Machine types'!$A$2:$A$7`]);
+    // Every "… thread" column picks from the Threads sheet, every "… threads" one from 1 or 2.
+    for (const column of ['H', 'K', 'N', 'Q', 'T']) {
+      expect(operations.getCell(`${column}2`).dataValidation?.formulae?.[0]).toMatch(/^Threads!/);
+    }
+    for (const column of ['I', 'L', 'O', 'R']) {
+      expect(operations.getCell(`${column}2`).dataValidation?.formulae).toEqual(['"1,2"']);
+    }
 
     const threadsSheet = workbook.getWorksheet('Threads');
     const firstLabel = threadsSheet?.getCell('A2').value;
     expect(typeof firstLabel).toBe('string');
-    // `${ticket} ${brand} · ${composition} · ${coneYieldM} m` — no thousands separator.
-    expect(firstLabel).toMatch(/^\d+ \S+ · .+ · \d+ m$/);
+    // `${brand} ${ticket} · ${composition} · ${coneYieldM} m` — no thousands separator.
+    expect(firstLabel).toMatch(/^\S+ \d+ · .+ · \d+ m$/);
   });
 
   it('404s the template for an unknown garment', async () => {

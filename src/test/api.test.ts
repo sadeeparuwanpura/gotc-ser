@@ -798,8 +798,8 @@ describe('phase 7 — cone orders', () => {
     expect(order.rows).toHaveLength(12);
     // New orders carry the colour code on every cell (R4) — every seeded operation is WHITE.
     expect(order.rows[0]?.cells).toEqual([
-      'LOOPER - 2 - 120 SURFILOR - WHITE',
-      'NEEDLE - 2 - 160 GRAMAX - WHITE'
+      'LOOPER - 2 - SURFILOR 120 - WHITE',
+      'NEEDLE - 2 - GRAMAX 160 - WHITE'
     ]);
     expect(order.maxCells).toBe(2);
   });
@@ -1283,9 +1283,9 @@ describe('phase 9 — CR-GOTC-01', () => {
     // New orders carry the colour code on every row (R4) — loopers no longer collapse
     // because their colours differ.
     expect(order.rows[0]?.cells).toEqual([
-      'UPPER LOOPER - 1 - 120 SURFILOR - C9573',
-      'LOWER LOOPER - 1 - 120 SURFILOR - WHITE',
-      'NEEDLE - 2 - 160 GRAMAX - WHITE'
+      'UPPER LOOPER - 1 - SURFILOR 120 - C9573',
+      'LOWER LOOPER - 1 - SURFILOR 120 - WHITE',
+      'NEEDLE - 2 - GRAMAX 160 - WHITE'
     ]);
   });
 });

@@ -20,6 +20,8 @@ const importRowSchema = z.object({
   /** The Excel row number (the header is row 1) — carried through to every problem reported. */
   row: z.coerce.number().int().min(1),
   sequence: z.string(),
+  /** CR-GOTC-06 — the Body part column. A template downloaded before it has none. */
+  section: z.string().default(''),
   name: z.string(),
   machineType: z.string(),
   seamLengthCm: z.string(),

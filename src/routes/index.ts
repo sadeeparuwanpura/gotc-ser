@@ -7,6 +7,7 @@ import { fabricRouter, machineTypeRouter, texCountRouter, threadRouter } from '.
 import { garmentRouter, operationRouter } from './garment.routes';
 import { orderRouter } from './order.routes';
 import { threadStockRouter } from './thread-stock.routes';
+import { threadSummaryRouter } from './thread-summary.routes';
 
 export const apiRouter = Router();
 
@@ -28,3 +29,4 @@ apiRouter.use('/garments', requireAuth, garmentRouter);
 apiRouter.use('/operations', requireAuth, operationRouter);
 apiRouter.use('/orders', requireAuth, orderRouter);
 apiRouter.use('/thread-stock', requireAuth, threadStockRouter);
+apiRouter.use('/thread-summary', requireAuth, threadSummaryRouter);

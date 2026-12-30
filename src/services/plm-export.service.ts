@@ -11,7 +11,7 @@ import { loadMasterData, toDomainOperation } from './calculation.service';
  * columns, a heading row per section, and sequence numbers restarting under each heading.
  *
  * A thread column holds the GOTC label of the thread actually assigned
- * ("160 Gramax · Spun polyester · 5000 m"), which the importer matches exactly — so a sheet
+ * ("Gramax 160 · Spun polyester · 5000 m"), which the importer matches exactly — so a sheet
  * exported here re-imports to the same assignments. Where nothing is assigned yet, the
  * PLM's original text is written instead, so nothing the PLM said is lost in the round trip.
  * The two GOTC columns at the end (seam length, colour code) are the ones the PLM lacks.

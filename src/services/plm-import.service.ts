@@ -106,7 +106,8 @@ function texNumbers(text: string): number[] {
  * Resolves a PLM thread cell to one library thread, or null when it cannot do so without
  * guessing. In order:
  *
- * - the GOTC label itself ("160 Gramax · Spun polyester · 5000 m") — a GOTC PLM export;
+ * - the GOTC label itself ("Gramax 160 · Spun polyester · 5000 m") — a GOTC PLM export, or one
+ *   saved before CR-GOTC-06 with the ticket first;
  * - a bare ticket ("160") when exactly one library thread has that ticket;
  * - the brand inside the text, spacing and punctuation ignored ("SEAM SOFT 160" finds
  *   Seamsoft), narrowed by any ticket in the text. A ticket the library does not stock for

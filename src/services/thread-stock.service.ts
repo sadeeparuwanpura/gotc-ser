@@ -4,6 +4,7 @@ import {
   rollUpThreadStock,
   roundTo,
   splitLineCount,
+  threadName,
   type StockEntry
 } from '../domain/threadCalculation';
 import type {
@@ -106,8 +107,8 @@ function includes(haystack: readonly string[], term: string): boolean {
 function matches(identity: Identity, refs: readonly ThreadStockOrderRef[], term: string): boolean {
   return includes(
     [
-      identity.brand,
-      String(identity.ticket),
+      // The name covers brand and ticket on their own too: "Astra", "90" and "Astra 90" all match.
+      threadName(identity),
       identity.composition,
       identity.colour,
       ...refs.flatMap((ref) => [ref.code, ref.styleNumber, ref.garmentName])

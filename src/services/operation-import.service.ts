@@ -4,13 +4,14 @@ import { OperationModel, type OperationPlmAttrs } from '../models/operation.mode
 import { MachineTypeModel } from '../models/machine-type.model';
 import { ThreadModel } from '../models/thread.model';
 import {
+  formatLegacyThreadLabel,
   formatThreadLabel,
   isOperationComplete,
   type MachineType as DomainMachineType,
   type Operation as DomainOperation,
   type Thread as DomainThread
 } from '../domain/threadCalculation';
-import { POSITION_LABELS, type PositionName } from '../constants/domain';
+import { BODY_PART_MAX, BODY_PART_MESSAGE, POSITION_LABELS, type PositionName } from '../constants/domain';
 import type { ImportProblem, ImportReport, ImportSummary } from '../dto/api-types';
 import type { ImportOperationsBody, ImportRow } from '../schemas/operation-import.schema';
 import { HttpError } from '../utils/http-error';
@@ -93,9 +94,14 @@ function normaliseThreadLabel(value: string): string {
     .replace(/\s+/g, ' ');
 }
 
+/** CR-GOTC-06 — sheets saved before the name changed still say "160 Gramax · …"; both are read. */
 export function findThread(value: string, threads: readonly DomainThread[]): DomainThread | undefined {
   const needle = normaliseThreadLabel(value);
-  return threads.find((thread) => normaliseThreadLabel(formatThreadLabel(thread)) === needle);
+  return threads.find(
+    (thread) =>
+      normaliseThreadLabel(formatThreadLabel(thread)) === needle ||
+      normaliseThreadLabel(formatLegacyThreadLabel(thread)) === needle
+  );
 }
 
 export interface BuiltRow {
@@ -108,8 +114,9 @@ export interface BuiltRow {
   threadsPerPosition: Record<string, number>;
   threads: Record<string, string>;
   notes: string;
-  /** CR-GOTC-02 R3 — only the PLM import sets these; the GOTC template has no such columns. */
+  /** The PLM's section heading, or the template's Body part column (CR-GOTC-06). */
   section?: string;
+  /** CR-GOTC-02 R3 — only the PLM import sets this; the GOTC template has no such columns. */
   plm?: OperationPlmAttrs | null;
 }
 
@@ -148,6 +155,11 @@ function validateRow(row: ImportRow, master: Master, seenSequences: Map<number, 
     } else {
       seenSequences.set(sequenceNum, row.row);
     }
+  }
+
+  const section = row.section.trim().toUpperCase();
+  if (section.length > BODY_PART_MAX) {
+    problems.push({ row: row.row, column: 'Body part', message: BODY_PART_MESSAGE });
   }
 
   const name = row.name.trim();
@@ -287,7 +299,8 @@ function validateRow(row: ImportRow, master: Master, seenSequences: Map<number, 
     colourOverrides,
     threadsPerPosition,
     threads,
-    notes
+    notes,
+    section
   };
 }
 

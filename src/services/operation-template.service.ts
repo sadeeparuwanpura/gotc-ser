@@ -20,13 +20,14 @@ interface TemplateColumn {
   header: string;
   key: string;
   width: number;
-  /** H, I, K, L, N, O, Q, R, T — the per-position "…threads" and "…colour" columns, folded. */
+  /** I, J, L, M, O, P, R, S, U — the per-position "…threads" and "…colour" columns, folded. */
   folded?: boolean;
 }
 
-/** Columns A–T, in the contract's exact order and header text. */
+/** Columns A–U, in the contract's exact order and header text. B is CR-GOTC-06's. */
 const COLUMNS: TemplateColumn[] = [
   { header: 'Seq', key: 'seq', width: 6 },
+  { header: 'Body part', key: 'section', width: 18 },
   { header: 'Operation', key: 'operation', width: 30 },
   { header: 'Machine type', key: 'machineType', width: 24 },
   { header: 'Seam cm', key: 'seamLengthCm', width: 10 },
@@ -49,16 +50,18 @@ const COLUMNS: TemplateColumn[] = [
 ];
 
 /** The "…thread" columns — each validated against the `Threads` sheet. */
-const THREAD_COLUMNS = ['G', 'J', 'M', 'P', 'S'] as const;
+const THREAD_COLUMNS = ['H', 'K', 'N', 'Q', 'T'] as const;
 /** The "…threads" columns — each validated against the literal list "1,2". Bobbin has none. */
-const THREAD_COUNT_COLUMNS = ['H', 'K', 'N', 'Q'] as const;
-const MACHINE_TYPE_COLUMN = 'C';
+const THREAD_COUNT_COLUMNS = ['I', 'L', 'O', 'R'] as const;
+const MACHINE_TYPE_COLUMN = 'D';
 
 const INSTRUCTIONS: string[] = [
   'How to fill in this sheet',
   '',
   'Seq — a whole number, 1 or more. This is the operation order, not the Excel row — you can',
   'leave gaps or fill rows out of order and GOTC sorts them when it imports.',
+  'Body part — the part of the garment this operation sews, e.g. SLEEVE, NECK or BODY. The',
+  'garment thread summary and the purchase summary list threads by it. Optional.',
   'Operation — the operation name, e.g. "Join the shoulder".',
   'Machine type — a code or name from the Machine types sheet (not case sensitive).',
   'Seam cm — the seam length in centimetres, greater than 0.',

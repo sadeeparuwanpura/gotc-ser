@@ -3,6 +3,7 @@ import {
   allocateMachines,
   applyOrderScaling,
   applyRounding,
+  bodyPartOf,
   buildCalculation,
   distinctThreadCodes,
   formatPositionSpecs,
@@ -16,6 +17,7 @@ import {
   rollUpThreadStock,
   splitLineCount,
   rollUpByThread,
+  threadName,
   type MachineType,
   type Operation,
   type Thread
@@ -436,8 +438,8 @@ describe('CR-GOTC-01 pinned vectors', () => {
     if (!op7) return;
 
     expect(formatPositionSpecs(op7, OL4, THREADS, { upper: true, withCode: true })).toEqual([
-      'LOOPER - 2 - 120 SURFILOR - C9573',
-      'NEEDLE - 2 - 160 GRAMAX - WHITE'
+      'LOOPER - 2 - SURFILOR 120 - C9573',
+      'NEEDLE - 2 - GRAMAX 160 - WHITE'
     ]);
     expect(distinctThreadCodes(op7, OL4, THREADS)).toEqual(['C9573', 'WHITE']);
   });
@@ -568,29 +570,29 @@ describe('formatPositionSpecs', () => {
   it('renders the documented on-screen summary', () => {
     const operation = op('o1', 1, 'Join the shoulder', 'ol4', 42, ol4Threads);
     expect(formatThreadSummary(operation, OL4, THREADS)).toBe(
-      'LOOPER 2 × 120 Surfilor · NEEDLE 2 × 160 Gramax'
+      'LOOPER 2 × Surfilor 120 · NEEDLE 2 × Gramax 160'
     );
   });
 
   it('renders the documented printed cells, upper-cased', () => {
     const operation = op('o1', 1, 'Join the shoulder', 'ol4', 42, ol4Threads);
     expect(formatPositionSpecs(operation, OL4, THREADS, { upper: true })).toEqual([
-      'LOOPER - 2 - 120 SURFILOR',
-      'NEEDLE - 2 - 160 GRAMAX'
+      'LOOPER - 2 - SURFILOR 120',
+      'NEEDLE - 2 - GRAMAX 160'
     ]);
   });
 
   it('labels a machine with only one looper as LOOPER', () => {
     const operation = op('o2', 2, 'Outlining on shoulder', 'fl2', 42, fl2Threads);
     expect(formatThreadSummary(operation, FL2, THREADS)).toBe(
-      'LOOPER 1 × 120 Surfilor · NEEDLE 2 × 160 Gramax'
+      'LOOPER 1 × Surfilor 120 · NEEDLE 2 × Gramax 160'
     );
   });
 
   it('collapses both loopers with the counts summed when they share a thread', () => {
     const operation = op('o1', 1, 'Join the shoulder', 'ol4', 42, ol4Threads);
     const [looper] = formatPositionSpecs(operation, OL4, THREADS, { upper: false });
-    expect(looper).toBe('LOOPER 2 × 120 Surfilor');
+    expect(looper).toBe('LOOPER 2 × Surfilor 120');
   });
 
   it('keeps UPPER LOOPER and LOWER LOOPER apart when they carry different threads', () => {
@@ -600,7 +602,7 @@ describe('formatPositionSpecs', () => {
       'ol4-LOWER_LOOPER': 't3'
     });
     expect(formatThreadSummary(operation, OL4, THREADS)).toBe(
-      'UPPER LOOPER 1 × 120 Surfilor · LOWER LOOPER 1 × 120 Epic · NEEDLE 2 × 160 Gramax'
+      'UPPER LOOPER 1 × Surfilor 120 · LOWER LOOPER 1 × Epic 120 · NEEDLE 2 × Gramax 160'
     );
   });
 
@@ -615,14 +617,14 @@ describe('formatPositionSpecs', () => {
       { colourOverrides: { 'ol4-UPPER_LOOPER': 'C9573' } }
     );
     expect(formatThreadSummary(operation, OL4, THREADS)).toBe(
-      'UPPER LOOPER 1 × 120 Surfilor · LOWER LOOPER 1 × 120 Surfilor · NEEDLE 2 × 160 Gramax'
+      'UPPER LOOPER 1 × Surfilor 120 · LOWER LOOPER 1 × Surfilor 120 · NEEDLE 2 × Gramax 160'
     );
   });
 
   it('shows an em dash for an unassigned position', () => {
     const operation = op('o1', 1, 'Join the shoulder', 'ol4', 42, { 'ol4-NEEDLE': 't1' });
     expect(formatThreadSummary(operation, OL4, THREADS)).toBe(
-      'LOOPER 2 × — · NEEDLE 2 × 160 Gramax'
+      'LOOPER 2 × — · NEEDLE 2 × Gramax 160'
     );
   });
 
@@ -633,7 +635,7 @@ describe('formatPositionSpecs', () => {
     const partial = op('o1', 1, 'Join the shoulder', 'ol4', 42, { 'ol4-NEEDLE': 't1' });
     expect(formatPositionSpecs(partial, OL4, THREADS, { upper: true })).toEqual([
       'LOOPER - 2 - —',
-      'NEEDLE - 2 - 160 GRAMAX'
+      'NEEDLE - 2 - GRAMAX 160'
     ]);
 
     // No machine type yet: no cells at all, so the columns simply stay empty.
@@ -652,11 +654,11 @@ describe('formatPositionSpecs', () => {
       { threadsPerPosition: { 'fl2-UPPER_LOOPER': 2 } }
     );
     expect(formatThreadSummary(operation, FL2, THREADS)).toBe(
-      'LOOPER 1 × 120 Surfilor (2 threads) · NEEDLE 2 × 160 Gramax'
+      'LOOPER 1 × Surfilor 120 (2 threads) · NEEDLE 2 × Gramax 160'
     );
     expect(formatPositionSpecs(operation, FL2, THREADS, { upper: true, withCode: true })).toEqual([
-      'LOOPER - 1 - 120 SURFILOR (2 THREADS) - WHITE',
-      'NEEDLE - 2 - 160 GRAMAX - WHITE'
+      'LOOPER - 1 - SURFILOR 120 (2 THREADS) - WHITE',
+      'NEEDLE - 2 - GRAMAX 160 - WHITE'
     ]);
   });
 
@@ -671,7 +673,7 @@ describe('formatPositionSpecs', () => {
       { threadsPerPosition: { 'ol4-UPPER_LOOPER': 2, 'ol4-LOWER_LOOPER': 2 } }
     );
     expect(formatThreadSummary(operation, OL4, THREADS)).toBe(
-      'LOOPER 2 × 120 Surfilor (2 threads) · NEEDLE 2 × 160 Gramax'
+      'LOOPER 2 × Surfilor 120 (2 threads) · NEEDLE 2 × Gramax 160'
     );
   });
 
@@ -686,7 +688,7 @@ describe('formatPositionSpecs', () => {
       { threadsPerPosition: { 'ol4-UPPER_LOOPER': 2 } }
     );
     expect(formatThreadSummary(operation, OL4, THREADS)).toBe(
-      'UPPER LOOPER 1 × 120 Surfilor (2 threads) · LOWER LOOPER 1 × 120 Surfilor · NEEDLE 2 × 160 Gramax'
+      'UPPER LOOPER 1 × Surfilor 120 (2 threads) · LOWER LOOPER 1 × Surfilor 120 · NEEDLE 2 × Gramax 160'
     );
   });
 
@@ -704,14 +706,14 @@ describe('formatPositionSpecs', () => {
     );
 
     expect(formatPositionSpecs(operation, OL4, THREADS, { upper: true, withCode: true })).toEqual([
-      'LOOPER - 2 - 120 SURFILOR - C9573',
-      'NEEDLE - 2 - 160 GRAMAX - WHITE'
+      'LOOPER - 2 - SURFILOR 120 - C9573',
+      'NEEDLE - 2 - GRAMAX 160 - WHITE'
     ]);
 
     // Without the flag the cells are byte-for-byte what the cone order already prints.
     expect(formatPositionSpecs(operation, OL4, THREADS, { upper: true })).toEqual([
-      'LOOPER - 2 - 120 SURFILOR',
-      'NEEDLE - 2 - 160 GRAMAX'
+      'LOOPER - 2 - SURFILOR 120',
+      'NEEDLE - 2 - GRAMAX 160'
     ]);
   });
 
@@ -719,7 +721,7 @@ describe('formatPositionSpecs', () => {
     const partial = op('o1', 1, 'Join the shoulder', 'ol4', 42, { 'ol4-NEEDLE': 't1' });
     expect(formatPositionSpecs(partial, OL4, THREADS, { upper: true, withCode: true })).toEqual([
       'LOOPER - 2 - —',
-      'NEEDLE - 2 - 160 GRAMAX - WHITE'
+      'NEEDLE - 2 - GRAMAX 160 - WHITE'
     ]);
   });
 
@@ -858,9 +860,9 @@ describe('threading floor', () => {
   const SMALL_CONES = [EPIC_120, GRAMAX_120, SURFILOR_120];
 
   const flatlockOperation = op('f1', 1, 'Attach rib cuff', 'dnfl', 40, {
-    'dnfl-NEEDLE': 't3', // 120 Epic on both needles
-    'dnfl-UPPER_LOOPER': 't1', // 120 Gramax
-    'dnfl-LOWER_LOOPER': 't2' // 120 Surfilor
+    'dnfl-NEEDLE': 't3', // Epic 120 on both needles
+    'dnfl-UPPER_LOOPER': 't1', // Gramax 120
+    'dnfl-LOWER_LOOPER': 't2' // Surfilor 120
   });
 
   it('needs one cone per position slot, even when consumption is under one cone', () => {
@@ -1238,5 +1240,81 @@ describe('CR-GOTC-04 — a cone order for the sample room or the production line
 
     // The cones still wait for a seam length: a machine that sews nothing mounts nothing.
     expect(machineSetup(operations, MACHINE_TYPES, THREADS, 'PRODUCTION_LINE').totalCones).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// CR-GOTC-06 — thread names, and metres split by body part
+// ---------------------------------------------------------------------------
+
+describe('CR-GOTC-06 — body parts', () => {
+  const inPart = (operation: Operation, section?: string): Operation =>
+    section === undefined ? operation : { ...operation, section };
+
+  const calculate = (operations: Operation[]) =>
+    buildCalculation({
+      operations,
+      machineTypes: MACHINE_TYPES,
+      threads: THREADS,
+      quantity: 1000,
+      wastagePercent: 10,
+      roundingMode: 'PER_THREAD',
+      setupMode: 'PRODUCTION_LINE'
+    });
+
+  it('names a thread brand first', () => {
+    expect(threadName({ brand: 'Astra', ticket: 90 })).toBe('Astra 90');
+  });
+
+  it('reads one body part however it was typed, and none as an empty string', () => {
+    const operation = op('a', 1, 'Attach sleeve', 'ls1', 50, ls1Threads);
+    expect(bodyPartOf(operation)).toBe('');
+    expect(bodyPartOf(inPart(operation, '   '))).toBe('');
+    expect(bodyPartOf(inPart(operation, '  short   Sleeve '))).toBe('SHORT SLEEVE');
+  });
+
+  it('splits a thread’s metres by body part in order of first use, adding up to the line', () => {
+    const { threads } = calculate([
+      inPart(op('a', 1, 'Attach sleeve', 'ls1', 50, ls1Threads), 'SLEEVE'),
+      inPart(op('b', 2, 'Join neck band', 'ls1', 30, ls1Threads), 'NECK'),
+      inPart(op('c', 3, 'Hem sleeve', 'ls1', 20, ls1Threads), 'Sleeve')
+    ]);
+    // Needle 1.4 + bobbin 1.1 = 2.5 m per metre of seam; × 1,000 pcs × 1.10 wastage.
+    expect(threads).toHaveLength(1);
+    expect(threads[0]?.metresWithWastage).toBeCloseTo(2750, 2);
+    expect(threads[0]?.bodyParts).toEqual([
+      { bodyPart: 'SLEEVE', metresWithWastage: 1925 },
+      { bodyPart: 'NECK', metresWithWastage: 825 }
+    ]);
+  });
+
+  it('never changes a total: the same operations without body parts buy the same cones', () => {
+    const operations = [
+      op('a', 1, 'Join shoulder', 'ol4', 42, ol4Threads),
+      op('b', 2, 'Hem body', 'fl2', 108, fl2Threads),
+      op('c', 3, 'Attach label', 'ls1', 12, ls1Threads)
+    ];
+    const plain = calculate(operations);
+    const parted = calculate(operations.map((operation, index) => inPart(operation, `PART ${index}`)));
+
+    const withoutSplit = (calculation: typeof plain): unknown => ({
+      ...calculation,
+      threads: calculation.threads.map(({ bodyParts: _bodyParts, ...thread }) => thread)
+    });
+    expect(withoutSplit(parted)).toEqual(withoutSplit(plain));
+    for (const thread of plain.threads) {
+      expect(thread.bodyParts).toEqual([{ bodyPart: '', metresWithWastage: thread.metresWithWastage }]);
+    }
+  });
+
+  it('keeps two colours of one thread apart within a body part', () => {
+    const { threads } = calculate([
+      inPart(op('a', 1, 'Attach sleeve', 'ls1', 50, ls1Threads), 'SLEEVE'),
+      inPart(op('b', 2, 'Topstitch sleeve', 'ls1', 50, ls1Threads, { colourCode: 'NAVY' }), 'SLEEVE')
+    ]);
+    expect(threads.map((thread) => [thread.colour, thread.bodyParts.map((part) => part.bodyPart)])).toEqual([
+      ['WHITE', ['SLEEVE']],
+      ['NAVY', ['SLEEVE']]
+    ]);
   });
 });

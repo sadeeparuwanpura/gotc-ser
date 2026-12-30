@@ -218,7 +218,8 @@ export async function seedDatabase(): Promise<SeedSummary> {
         metresWithWastage: thread.metresWithWastage,
         rawCones: thread.rawCones,
         threadingCones: thread.threadingCones,
-        cones: thread.cones
+        cones: thread.cones,
+        bodyParts: thread.bodyParts
       })),
       rows: buildOrderRows(context),
       totalMetres: calculation.totalMetres,

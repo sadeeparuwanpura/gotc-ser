@@ -74,6 +74,12 @@ export interface Operation {
   /** How many machines run this operation, for PRODUCTION_LINE machine setup. Default 1. */
   machines?: number;
   notes?: string;
+  /**
+   * CR-GOTC-06 — the body part this operation sews ("SLEEVE", "NECK"). It is the PLM's section
+   * heading, or typed on the operation. Splits metres for display; never changes a total.
+   * Optional so small fixtures can omit it; absent and `''` both mean "not entered".
+   */
+  section?: string;
 }
 
 export interface CalculationInput {
@@ -105,6 +111,13 @@ export interface ThreadConsumer {
   metres: number;
 }
 
+/** CR-GOTC-06 — the part of one thread's order metres that one body part sews. */
+export interface BodyPartMetres {
+  /** Trimmed + UPPERCASE. `''` = operations with no body part entered. */
+  bodyPart: string;
+  metresWithWastage: number;
+}
+
 export interface ThreadRollupEntry {
   /** `${threadId}|${colour}` — everything that groups by thread groups by this pair. */
   key: string;
@@ -128,6 +141,8 @@ export interface ThreadRollupEntry {
    * in another (R1), the slot needs the larger of the two, not their sum.
    */
   threadingCones: number;
+  /** CR-GOTC-06 — `metresPerGarment` split by body part, in order of first use. */
+  bodyParts: { bodyPart: string; metresPerGarment: number }[];
 }
 
 export interface OrderScaling {
@@ -165,6 +180,12 @@ export interface CalculationThread {
   /** What to buy: the greater of consumption and the threading requirement. */
   cones: number;
   consumers: ThreadConsumer[];
+  /**
+   * CR-GOTC-06 — `metresWithWastage` split by body part, in order of first use. Metres only:
+   * cones are bought per thread and colour, and one cone sews every body part that uses it, so
+   * a cone count per body part would add up to more than there is to buy.
+   */
+  bodyParts: BodyPartMetres[];
 }
 
 export interface CalculationOperation {
@@ -281,7 +302,7 @@ export interface Calculation {
 export interface PositionSpec {
   label: string;
   count: number;
-  /** `<ticket> <brand>`, or an em dash when the position has no thread. */
+  /** `<brand> <ticket>`, or an em dash when the position has no thread. */
   spec: string;
   /** Effective colour (override, else the operation's colour code), uppercase, when a thread
    *  is assigned. `''` when the position has no thread. */
@@ -351,6 +372,19 @@ export function colourAt(operation: Operation, position: MachinePosition): strin
   const override = operation.colourOverrides?.[position.id];
   const colour = (override && override.trim()) || operation.colourCode || '';
   return colour.trim().toUpperCase();
+}
+
+/**
+ * CR-GOTC-06 — the one way a thread is named: brand, then ticket — "Astra 90", the way the
+ * factory and its PLM sheets write it. It used to read "90 Astra".
+ */
+export function threadName(thread: { brand: string; ticket: number }): string {
+  return `${thread.brand} ${thread.ticket}`;
+}
+
+/** CR-GOTC-06 — "Sleeve", " SLEEVE " and "SLEEVE" are one body part. `''` = not entered. */
+export function bodyPartOf(operation: Operation): string {
+  return (operation.section ?? '').trim().replace(/\s+/g, ' ').toUpperCase();
 }
 
 // ---------------------------------------------------------------------------
@@ -431,6 +465,7 @@ export function rollUpByThread(
 
   for (const operation of ordered) {
     const machineType = operation.machineTypeId ? machineTypeById.get(operation.machineTypeId) ?? null : null;
+    const bodyPart = bodyPartOf(operation);
     for (const position of sortPositions(machineType)) {
       const threadId = operation.threads[position.id];
       if (!threadId) continue;
@@ -443,7 +478,16 @@ export function rollUpByThread(
       let entry = rollup.get(key);
       let slots = mountedSlots.get(key);
       if (!entry || !slots) {
-        entry = { key, threadId, colour, thread, metresPerGarment: 0, consumers: [], threadingCones: 0 };
+        entry = {
+          key,
+          threadId,
+          colour,
+          thread,
+          metresPerGarment: 0,
+          consumers: [],
+          threadingCones: 0,
+          bodyParts: []
+        };
         slots = new Map<string, number>();
         rollup.set(key, entry);
         mountedSlots.set(key, slots);
@@ -452,6 +496,10 @@ export function rollUpByThread(
       const tpp = threadsPerPosition(operation, position);
       const metres = positionMetres(operation.seamLengthCm, position.consumptionRatio, position.count, tpp);
       entry.metresPerGarment += metres;
+
+      const part = entry.bodyParts.find((candidate) => candidate.bodyPart === bodyPart);
+      if (part) part.metresPerGarment += metres;
+      else entry.bodyParts.push({ bodyPart, metresPerGarment: metres });
 
       /*
        * Only for operations that actually sew. A seam length of zero means the operation has
@@ -619,7 +667,7 @@ export function positionSpecEntries(
 
     const threadId = operation.threads[position.id];
     const thread = threadId ? threadById.get(threadId) : undefined;
-    const spec = thread ? `${thread.ticket} ${thread.brand}` : UNASSIGNED;
+    const spec = thread ? threadName(thread) : UNASSIGNED;
     // Effective colour — blank until a thread is actually assigned at this position.
     const code = thread ? colourAt(operation, position) : '';
     const tpp = threadsPerPosition(operation, position);
@@ -658,8 +706,8 @@ export function positionSpecEntries(
 }
 
 /**
- * `{ upper: false }` → screen cells (`LOOPER 2 × 120 Surfilor (2 threads)`).
- * `{ upper: true }`  → printed cells (`LOOPER - 2 - 120 SURFILOR (2 THREADS)`).
+ * `{ upper: false }` → screen cells (`LOOPER 2 × Surfilor 120 (2 threads)`).
+ * `{ upper: true }`  → printed cells (`LOOPER - 2 - SURFILOR 120 (2 THREADS)`).
  * The "(2 threads)" marker only appears when the spot runs two threads (R1) and a thread is
  * actually assigned there.
  */
@@ -726,6 +774,15 @@ export function formatThreadSummary(
  * exactly.
  */
 export function formatThreadLabel(thread: Thread): string {
+  return `${threadName(thread)} · ${thread.composition} · ${thread.coneYieldM} m`;
+}
+
+/**
+ * The label as it was written before CR-GOTC-06, ticket first ("160 Gramax · …"). Only ever
+ * read, never written: templates and PLM exports already saved on someone's computer carry it,
+ * and they must still import.
+ */
+export function formatLegacyThreadLabel(thread: Thread): string {
   return `${thread.ticket} ${thread.brand} · ${thread.composition} · ${thread.coneYieldM} m`;
 }
 
@@ -1008,6 +1065,13 @@ export function buildCalculation(input: CalculationInput): Calculation {
       consumers: line.entry.consumers.map((consumer) => ({
         ...consumer,
         metres: roundTo(consumer.metres, 2)
+      })),
+      bodyParts: line.entry.bodyParts.map((part) => ({
+        bodyPart: part.bodyPart,
+        metresWithWastage: roundTo(
+          applyOrderScaling(part.metresPerGarment, input.quantity, input.wastagePercent).metresWithWastage,
+          2
+        )
       }))
     }))
     .sort((a, b) => b.cones - a.cones || b.metresWithWastage - a.metresWithWastage);

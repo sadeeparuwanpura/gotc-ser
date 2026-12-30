@@ -116,6 +116,10 @@ export type MachineSetupMode = (typeof MACHINE_SETUP_MODES)[number];
 /** CR-GOTC-04 R3 — the style's free-text thread matching requirements. */
 export const THREAD_MATCHING_MAX = 2000;
 
+/** CR-GOTC-06 — an operation's body part, the PLM's section heading ("SLEEVE DART -SHORT SLEEVE"). */
+export const BODY_PART_MAX = 60;
+export const BODY_PART_MESSAGE = `Body part can be up to ${BODY_PART_MAX} characters.`;
+
 /** Allowed status moves. Anything else is 409 INVALID_TRANSITION. */
 export const ORDER_TRANSITIONS: Readonly<Record<OrderStatus, readonly OrderStatus[]>> = {
   Draft: ['Pending approval', 'Approved', 'Rejected'],

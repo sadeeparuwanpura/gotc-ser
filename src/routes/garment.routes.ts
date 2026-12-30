@@ -22,6 +22,7 @@ import {
 } from '../controllers/operation.controller';
 import { getOperationsTemplate, postOperationsImport } from '../controllers/operation-import.controller';
 import { getPlmExport, postPlmImport } from '../controllers/plm.controller';
+import { getThreadSummaryExport } from '../controllers/thread-summary.controller';
 import { requireAdmin, requirePermission } from '../middleware/auth.middleware';
 
 export const garmentRouter = Router();
@@ -32,6 +33,8 @@ garmentRouter.get('/next-style-number', getNextStyleNumber);
 garmentRouter.get('/', getGarments);
 garmentRouter.post('/', requirePermission('info'), postGarment);
 garmentRouter.get('/:id/calculation', getCalculation);
+// CR-GOTC-06 — the style's thread summary as an Excel file.
+garmentRouter.get('/:id/thread-summary/export', getThreadSummaryExport);
 garmentRouter.get('/:id/operations', getOperations);
 garmentRouter.post('/:id/operations', requirePermission('operations'), postOperation);
 garmentRouter.get('/:id/operations/template', getOperationsTemplate);

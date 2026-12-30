@@ -7,7 +7,7 @@ import {
   type OrderStatus,
   type RoundingMode
 } from '../constants/domain';
-import type { OperationCompleteness } from '../domain/threadCalculation';
+import type { BodyPartMetres, OperationCompleteness } from '../domain/threadCalculation';
 
 /** One printed row of the cone-order sheet, frozen at creation so the paper never changes. */
 export interface OrderRowAttrs {
@@ -51,6 +51,11 @@ export interface OrderLineAttrs {
    * until the order is completed. May be fractional: a part-used cone is counted as part.
    */
   remainingCones: number | null;
+  /**
+   * CR-GOTC-06 — the line's metres per body part, frozen with the order. Empty on an order made
+   * before it: which body parts it was for was never recorded, so its sheet prints "—".
+   */
+  bodyParts: BodyPartMetres[];
 }
 
 export interface ConeOrderAttrs {
@@ -89,6 +94,15 @@ export interface ConeOrderAttrs {
 
 export type ConeOrderDocument = HydratedDocument<ConeOrderAttrs>;
 
+const OrderLineBodyPartSchema = new Schema<BodyPartMetres>(
+  {
+    // `''` when the operations had no body part entered, so not `required`.
+    bodyPart: { type: String, default: '' },
+    metresWithWastage: { type: Number, required: true }
+  },
+  { _id: false }
+);
+
 const OrderLineSchema = new Schema<OrderLineAttrs>(
   {
     thread: { type: Schema.Types.ObjectId, ref: 'Thread', required: true },
@@ -107,7 +121,8 @@ const OrderLineSchema = new Schema<OrderLineAttrs>(
     // Older orders predate the threading floor, so this is not required on read.
     threadingCones: { type: Number, default: 0 },
     cones: { type: Number, required: true },
-    remainingCones: { type: Number, default: null, min: 0 }
+    remainingCones: { type: Number, default: null, min: 0 },
+    bodyParts: { type: [OrderLineBodyPartSchema], default: [] }
   },
   { _id: false }
 );

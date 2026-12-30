@@ -204,7 +204,7 @@ describe('CR-GOTC-03 R1 — Tex counts', () => {
     const listed = body<ThreadListResponse>(await admin.get('/api/threads?q=gramax').expect(200));
     expect(listed.items[0]?.tex).toBe(18);
     const texCounts = body<TexCountListResponse>(await admin.get('/api/tex-counts?q=18').expect(200));
-    expect(texCounts.items[0]?.usedOn).toEqual(['160 Gramax']);
+    expect(texCounts.items[0]?.usedOn).toEqual(['Gramax 160']);
 
     const calculation = body<CalculationDTO>(
       await projectManager.get(`/api/garments/${styleId['STY-4471']}/calculation`).expect(200)
@@ -235,7 +235,7 @@ describe('CR-GOTC-03 R1 — Tex counts', () => {
     const refused = await admin.delete(`/api/tex-counts/${tex21.id}`).expect(409);
     expect(body<ErrorBody>(refused).error).toMatchObject({
       code: 'IN_USE',
-      message: 'Tex 21 is set on 160 Gramax. Change those threads first.'
+      message: 'Tex 21 is set on Gramax 160. Change those threads first.'
     });
 
     const cleared = body<ThreadDTO>(
@@ -323,7 +323,7 @@ describe('CR-GOTC-03 R2 — a cone order from the data entered so far', () => {
     // Every operation prints, gaps and all; only what is assigned is bought.
     expect(order.rows.map((row) => row.name)).toEqual(['Join shoulder', 'Attach label', 'Topstitch neck']);
     expect(order.rows[1]?.cells).toEqual([]);
-    expect(order.rows[2]?.cells).toEqual(['BOBBIN - 1 - —', 'NEEDLE - 1 - 120 EPIC']);
+    expect(order.rows[2]?.cells).toEqual(['BOBBIN - 1 - —', 'NEEDLE - 1 - EPIC 120']);
     expect(order.lines.map((line) => `${line.brand}|${line.colour}`).sort()).toEqual([
       'Epic|',
       'Gramax|WHITE'

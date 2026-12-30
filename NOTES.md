@@ -663,3 +663,58 @@ the By thread rows, and a tab per field would only repeat them.
 - **Order.** Colours alphabetically with "no colour yet" last; styles by style number; orders
   newest first, like the order register. Lines in a group: newest order first.
 - `GET /thread-stock` is unchanged, response and behaviour; the CR-GOTC-02 tests still pin it.
+
+## CR-GOTC-06
+
+From the factory, 30 Dec 2026 (WhatsApp, with two cropped pictures of the format):
+
+1. *"wanna new tab in planning section - garment thread summary … purpose quick identify all
+   thread variations used in garment. want to analyze suddenly for change."*
+2. *"Thread name change 90 Astra to Astra 90."*
+3. *"purchase summary change to this structure."*
+4. *"style vise in planning - garment thread summary section want auto generate excel sheet for
+   get summary as output."*
+
+**The format.** The picture shows `BODY PART | THREAD | TICKET | TEX | COMPOSITION | COLOUR |
+TOTA…` and is cut there. Those are the purchase summary's own columns with BODY PART in front, so
+the rest is read as the purchase summary's own: TOTAL METRES and CONES. **Confirm with the
+factory** that nothing else stood right of the cut or left of BODY PART.
+
+- **Body part = the operation's `section`.** The factory's PLM sheets head their operations with
+  SLEEVE, NECK, BODY, OUTER HOOD…, and the PLM import has stored that since CR-GOTC-02 R3. So
+  there is no new field, only new ways to fill it: `PATCH /operations/:id { section }` (trimmed,
+  UPPERCASE, up to 60, `''` clears) and an optional **Body part** column in the GOTC template (B,
+  which moves the later columns one along; the import reads headers by text, so a template saved
+  before this still imports). `bodyPartOf` reads "Sleeve" and " SLEEVE " as one part.
+- **Metres are split by body part; cones are not.** `rollUpByThread` splits each (thread, colour)
+  by body part in order of first use, and `CalculationThread.bodyParts` carries it. One cone sews
+  every body part that uses its thread, so cones per body part would add up to more than there is
+  to buy. The cone count is printed once per thread and colour, and the CONES column still adds up
+  to the order. No total moved: 293 and 1,439,048 m on STY-4471, pinned in the domain tests.
+- **Orders freeze the split** (`lines[].bodyParts`), like everything else on them. An order made
+  before this has none and prints "—" on one row per thread: which body parts it was for was never
+  recorded, and it is not rebuilt from today's operations. No migration.
+- **`GET /thread-summary`** lists styles (searched and paged as the garment library is) with every
+  thread variation. It and `GET /garments` now cost a page through one function,
+  `calculateGarments` (production line, per thread), so the library, the garment screen and the
+  summary cannot disagree. Threads on an operation with no seam length are listed at 0 m: the point
+  is to see every thread. The three counts of what is missing travel with each style.
+- **`GET /garments/:id/thread-summary/export`** writes the sheet: a heading block, the format's
+  header row, one row per body part and thread with nothing merged (so it sorts and filters), SUM
+  totals, and notes for the cones rule and anything missing. It is generated on request; nothing is
+  stored.
+- **Thread names are brand first everywhere** through `threadName` — thread cells, labels, Tex
+  "used on", refusals, the template's Threads sheet, the PLM export. `findThread` still accepts the
+  old "90 Astra · …" label, so sheets already saved import unchanged. The printed thread cells of
+  existing orders keep the old order of words: they are frozen text.
+- Stock search matches the name as shown ("Astra 90").
+
+Not built, and worth asking about:
+
+- Searching the summary by thread ("which styles use Astra 90?") — likely the next question when a
+  thread changes. The search is by style, garment or buyer.
+- The thread library's search still matches brand or composition, not "Astra 90".
+- One Excel file for several styles, or a printed sheet of the summary. The request was style-wise
+  Excel.
+- A fixed body part list. The field suggests, but takes any word, because the PLM's own headings
+  vary ("SLEEVE DART -SHORT SLEEVE").

@@ -20,7 +20,7 @@ import type {
   RoundingMode,
   ThreadStockGrouping
 } from '../constants/domain';
-import type { Calculation, OperationCompleteness } from '../domain/threadCalculation';
+import type { BodyPartMetres, Calculation, OperationCompleteness } from '../domain/threadCalculation';
 
 // --- paging -----------------------------------------------------------------
 
@@ -100,7 +100,7 @@ export interface TexCountDTO {
   /** Direct weight — grams per 1,000 m, so a higher Tex is a heavier thread. */
   tex: number;
   description: string;
-  /** `<ticket> <brand>` of every thread set to this Tex count. */
+  /** `<brand> <ticket>` of every thread set to this Tex count (CR-GOTC-06 — brand first). */
   usedOn: string[];
 }
 
@@ -264,7 +264,7 @@ export interface OperationDTO {
   operationMetres: number;
   threadSummary: string;
   /**
-   * The printed THREAD VARIETY cells — `LOOPER - 2 - 120 SURFILOR (2 THREADS) - WHITE` — one
+   * The printed THREAD VARIETY cells — `LOOPER - 2 - SURFILOR 120 (2 THREADS) - WHITE` — one
    * per position slot. An unassigned position reads "—", so a sheet using these still prints
    * when incomplete.
    */
@@ -277,7 +277,10 @@ export interface OperationDTO {
   threadCodes: string[];
   /** The machine type's positions inlined, so the expanded panel needs no extra call. */
   positions: OperationPositionDTO[];
-  /** CR-GOTC-02 R3 — the PLM section heading ("SLEEVE"). `''` when the operation has none. */
+  /**
+   * CR-GOTC-02 R3 — the PLM section heading ("SLEEVE"). `''` when the operation has none.
+   * CR-GOTC-06 — this is the BODY PART of the thread summary; editable on the operation.
+   */
   section: string;
   /** CR-GOTC-02 R3 — the PLM spec as the PLM wrote it. Null unless imported from a PLM sheet. */
   plm: OperationPlmDTO | null;
@@ -375,6 +378,11 @@ export interface OrderLineDTO {
   cones: number;
   /** CR-GOTC-02 R2 — counted when production closed. Null until the order is completed. */
   remainingCones: number | null;
+  /**
+   * CR-GOTC-06 — the line's metres per body part, frozen with the order, in order of first use.
+   * Empty on an order made before it. Cones stay on the line: they are bought per thread.
+   */
+  bodyParts: BodyPartMetres[];
 }
 
 export interface OrderRowDTO {
@@ -554,6 +562,52 @@ export interface ThreadStockGroupResponse extends Paginated<ThreadStockGroupDTO>
   /** Across the whole filter, not the page — the same four figures as the register's. */
   totals: ThreadStockTotals;
 }
+
+// --- garment thread summary (CR-GOTC-06) --------------------------------------
+
+/** One thread variation of a style: a (thread, colour) pair, and the body parts it sews. */
+export interface ThreadSummaryLineDTO {
+  /** `${threadId}|${colour}`. */
+  key: string;
+  threadId: string;
+  brand: string;
+  ticket: number;
+  composition: string;
+  tex: number | null;
+  /** `''` when the positions have no colour yet. */
+  colour: string;
+  metresWithWastage: number;
+  /** Bought for the whole line — never split by body part. */
+  cones: number;
+  bodyParts: BodyPartMetres[];
+}
+
+/** Every thread one style uses, at its own order quantity and wastage. */
+export interface ThreadSummaryItem {
+  garmentId: string;
+  styleNumber: string;
+  garmentName: string;
+  buyer: string;
+  status: GarmentStatus;
+  orderQuantity: number;
+  wastagePercent: number;
+  /** Distinct threads, colours and body parts. `lines.length` is the number of variations. */
+  threadCount: number;
+  colourCount: number;
+  bodyPartCount: number;
+  totalMetres: number;
+  totalCones: number;
+  operationCount: number;
+  /** Operations still missing a machine type, a thread or a colour — the list may grow. */
+  incompleteOperationCount: number;
+  /** Operations with no seam length: their threads are listed, at 0 metres for that seam. */
+  operationsWithoutSeamLength: number;
+  /** Operations with a thread but no body part — the summary shows "—" for them. */
+  operationsWithoutBodyPart: number;
+  lines: ThreadSummaryLineDTO[];
+}
+
+export type ThreadSummaryResponse = Paginated<ThreadSummaryItem>;
 
 // --- health -----------------------------------------------------------------
 

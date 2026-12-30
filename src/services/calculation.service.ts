@@ -55,7 +55,8 @@ export function toDomainOperation(operation: OperationDocument): DomainOperation
     colourOverrides,
     threadsPerPosition,
     machines: operation.machines,
-    notes: operation.notes
+    notes: operation.notes,
+    section: operation.section ?? ''
   };
 }
 
@@ -142,6 +143,60 @@ export async function calculateForGarment(
   overrides: CalculationOverrides = {}
 ): Promise<Calculation> {
   return calculateFromContext(await loadContext(garmentId), overrides);
+}
+
+/**
+ * The figures the garment screen opens on: the production thread requirement (CR-GOTC-04 R2),
+ * each thread rounded up on its own. Every list that shows a style's cones uses these, so the
+ * library, the garment screen and the thread summary agree.
+ */
+const GARMENT_SCREEN_OPTIONS = {
+  roundingMode: 'PER_THREAD',
+  setupMode: 'PRODUCTION_LINE'
+} as const satisfies CalculationOverrides;
+
+export interface GarmentFigures {
+  operations: DomainOperation[];
+  calculation: Calculation;
+}
+
+/** Costs a page of garments in two queries, keyed by garment id — never one query per style. */
+export async function calculateGarments(
+  garments: readonly GarmentDocument[]
+): Promise<Map<string, GarmentFigures>> {
+  const [operations, master] = await Promise.all([
+    OperationModel.find({ garment: { $in: garments.map((garment) => garment._id) } }).sort({ sequence: 1 }),
+    loadMasterData()
+  ]);
+
+  const byGarment = new Map<string, DomainOperation[]>();
+  for (const operation of operations) {
+    const key = operation.garment.toString();
+    const list = byGarment.get(key) ?? [];
+    list.push(toDomainOperation(operation));
+    byGarment.set(key, list);
+  }
+
+  return new Map(
+    garments.map((garment) => {
+      const id = garment._id.toHexString();
+      const garmentOperations = byGarment.get(id) ?? [];
+      return [
+        id,
+        {
+          operations: garmentOperations,
+          calculation: buildCalculation({
+            operations: garmentOperations,
+            machineTypes: master.machineTypes,
+            threads: master.threads,
+            quantity: garment.orderQuantity,
+            wastagePercent: garment.wastagePercent,
+            ...GARMENT_SCREEN_OPTIONS
+          })
+        }
+      ];
+    })
+  );
 }
 
 /**

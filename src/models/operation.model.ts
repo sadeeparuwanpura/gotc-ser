@@ -25,7 +25,11 @@ export interface OperationAttrs {
   /** R5 — how many machines run this operation, for PRODUCTION_LINE machine setup. */
   machines: number;
   notes: string;
-  /** CR-GOTC-02 R3 — the PLM section heading ("SLEEVE", "NECK"). `''` when there is none. */
+  /**
+   * CR-GOTC-02 R3 — the PLM section heading ("SLEEVE", "NECK"). `''` when there is none.
+   * CR-GOTC-06 — this is the factory's BODY PART: typed on the operation or read from the GOTC
+   * template when the style did not come from a PLM sheet.
+   */
   section: string;
   /** CR-GOTC-02 R3 — null unless the operation came from a PLM sheet. */
   plm: OperationPlmAttrs | null;

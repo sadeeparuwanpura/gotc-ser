@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { OperationModel } from '../models/operation.model';
 import { TexCountModel } from '../models/tex-count.model';
 import { ThreadModel, type ThreadDocument } from '../models/thread.model';
+import { threadName } from '../domain/threadCalculation';
 import type { ThreadDTO, ThreadListResponse, ThreadUsage } from '../dto/api-types';
 import { searchAcross } from '../utils/regex';
 import { HttpError } from '../utils/http-error';
@@ -113,7 +114,7 @@ async function assertNotDuplicate(
   }
   if (await ThreadModel.exists(filter)) {
     throw HttpError.duplicate(
-      `${fields.ticket} ${fields.brand} · ${fields.composition} · ${fields.coneYieldM.toLocaleString('en-US')} m is already in the thread library.`
+      `${threadName(fields)} · ${fields.composition} · ${fields.coneYieldM.toLocaleString('en-US')} m is already in the thread library.`
     );
   }
 }
@@ -188,7 +189,7 @@ export async function deleteThread(id: string): Promise<void> {
       .sort((a, b) => a.sequence - b.sequence)
       .map((operation) => operation.name || `Operation ${operation.sequence}`);
     throw HttpError.inUse(
-      `${thread.ticket} ${thread.brand} is assigned to ${operations.length} operation${
+      `${threadName(thread)} is assigned to ${operations.length} operation${
         operations.length === 1 ? '' : 's'
       }. Set it inactive instead of deleting it.`,
       { operations }

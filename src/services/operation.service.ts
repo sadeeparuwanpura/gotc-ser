@@ -61,7 +61,7 @@ function toDTO(operation: OperationDocument, master: MasterData): OperationDTO {
      * The printed cells for the operation breakdown, from the same formatter the cone order
      * uses — so the two documents can never describe a position differently.
      *
-     * `withCode` appends the position's effective colour: `LOOPER - 2 - 120 SURFILOR -
+     * `withCode` appends the position's effective colour: `LOOPER - 2 - SURFILOR 120 -
      * C9573`. The breakdown is the sheet the floor works from, and the colour is what they
      * pull a cone by, so it carries it; the cone order's older snapshot rows are untouched.
      *
@@ -179,6 +179,7 @@ export async function updateOperation(id: string, body: UpdateOperationBody): Pr
   if (body.colourCode !== undefined) operation.colourCode = body.colourCode;
   if (body.machines !== undefined) operation.machines = body.machines;
   if (body.notes !== undefined) operation.notes = body.notes;
+  if (body.section !== undefined) operation.section = body.section;
 
   await operation.save();
   return toDTO(operation, await loadMasterData());

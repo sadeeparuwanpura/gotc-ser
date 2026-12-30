@@ -29,7 +29,7 @@ import type {
   RemainingBody,
   TransitionBody
 } from '../schemas/order.schema';
-import { roundTo, splitLineCount } from '../domain/threadCalculation';
+import { roundTo, splitLineCount, threadName } from '../domain/threadCalculation';
 
 function toListItem(order: ConeOrderDocument): OrderListItem {
   return {
@@ -74,7 +74,11 @@ export function toOrderDTO(order: ConeOrderDocument): OrderDTO {
       rawCones: line.rawCones,
       threadingCones: line.threadingCones ?? 0,
       cones: line.cones,
-      remainingCones: line.remainingCones ?? null
+      remainingCones: line.remainingCones ?? null,
+      bodyParts: (line.bodyParts ?? []).map((part) => ({
+        bodyPart: part.bodyPart,
+        metresWithWastage: part.metresWithWastage
+      }))
     })),
     rows: order.rows.map((row) => ({
       sequence: row.sequence,
@@ -213,7 +217,8 @@ export async function createOrder(body: CreateOrderBody, actor: AuthContext): Pr
     metresWithWastage: thread.metresWithWastage,
     rawCones: thread.rawCones,
     threadingCones: thread.threadingCones,
-    cones: thread.cones
+    cones: thread.cones,
+    bodyParts: thread.bodyParts
   }));
 
   const order = await withTransaction(async (session) => {
@@ -334,7 +339,7 @@ function applyRemaining(order: ConeOrderDocument, body: RemainingBody): void {
   const keyOf = (line: ConeOrderDocument['lines'][number]): string =>
     `${line.thread.toString()}|${line.colour.trim().toUpperCase()}`;
   const label = (line: ConeOrderDocument['lines'][number]): string =>
-    `${line.ticket} ${line.brand}${line.colour ? ` ${line.colour}` : ''}`;
+    `${threadName(line)}${line.colour ? ` ${line.colour}` : ''}`;
 
   const known = new Set(order.lines.map(keyOf));
   for (const key of counted.keys()) {
@@ -421,7 +426,7 @@ export async function countOrderLine(
     throw HttpError.validation(`That thread is not on ${order.code}.`);
   }
 
-  const label = `${line.ticket} ${line.brand}${line.colour ? ` ${line.colour}` : ''}`;
+  const label = `${threadName(line)}${line.colour ? ` ${line.colour}` : ''}`;
   if (body.remainingCones !== undefined && body.remainingCones > line.cones) {
     throw HttpError.validation(`${label}: cones left cannot be more than the ${line.cones} ordered.`);
   }

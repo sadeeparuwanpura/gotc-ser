@@ -170,6 +170,7 @@ Base path `/api`. Everything except `/api/health` and `/api/auth/*` needs the se
 | `PATCH` | `/orders/:id/line-count` | `orders` |
 | `GET` | `/thread-stock?q=&page=&limit=` | signed in |
 | `GET` | `/thread-stock/groups?by=colour\|style\|order&q=&page=&limit=` (CR-GOTC-05) | signed in |
+| `GET` | `/thread-summary?q=&page=&limit=` · `/garments/:id/thread-summary/export` (CR-GOTC-06) | signed in |
 
 **Deletes are Admin only (CR-GOTC-02 R1).** Not a permission key: `requireAdmin` checks the role,
 so no cell on the Roles screen can grant it. A non-admin gets `403 FORBIDDEN`, "Only an admin can
@@ -191,7 +192,8 @@ order moves to `Completed` with the same completion record.
 behind each line. See `NOTES.md` §CR-GOTC-02.
 
 `PATCH /operations/:id` also takes `colourCode?: string` (`''` clears it) and `machines?: number`
-(integer 1–50, for PRODUCTION_LINE machine setup). Changing `machineTypeId` clears `threads`,
+(integer 1–50, for PRODUCTION_LINE machine setup), and `section?: string` — the body part, stored
+UPPERCASE, up to 60 characters, `''` clears it (CR-GOTC-06). Changing `machineTypeId` clears `threads`,
 `colourOverrides` and `threadsPerPosition` — `colourCode` and `machines` are the operation's
 own and survive. `PATCH /operations/:id/threads` takes
 `{ positionId, threadId?: string | null, threadsPerPosition?: 1 | 2, colour?: string | null }`;
@@ -321,6 +323,20 @@ own lines — and the lines themselves, each with its thread and its order, so a
 counted with `PATCH /orders/:id/line-count`. Every grouping's `totals` equal `GET /thread-stock`'s.
 `GET /thread-stock` itself is unchanged. See `NOTES.md` §CR-GOTC-05.
 
+### CR-GOTC-06 — garment thread summary, body parts, brand-first thread names
+
+- **R1** — `GET /thread-summary` lists styles with every (thread, colour) they use, each with its
+  metres split by body part (`bodyParts: [{ bodyPart, metresWithWastage }]`) and its cones, at the
+  garment screen's own figures. The body part is the operation's `section`: the PLM's heading, the
+  GOTC template's Body part column, or `PATCH /operations/:id { section }`.
+- **R2** — threads are named brand first: `threadName` → "Astra 90". Sheets saved with the old
+  "90 Astra · …" labels still import.
+- **R3** — order lines freeze the same `bodyParts`. Empty on an order made before it. Cones are
+  never split: they are bought per thread and colour.
+- **R4** — `GET /garments/:id/thread-summary/export` returns `<STYLE>-thread-summary.xlsx`.
+
+See `NOTES.md` §CR-GOTC-06.
+
 ---
 
 ## Tests
@@ -346,6 +362,9 @@ npm test
 - `src/test/cr05.test.ts` — CR-GOTC-05: the thread stock by colour, style and order adding up to
   the same cones as by thread, the shape and order of each grouping, search choosing whole
   groups, and a line counted from a grouped tab.
+- `src/test/cr06.test.ts` — CR-GOTC-06: the body part of an operation, the thread summary agreeing
+  with the garment screen and the library, its Excel sheet, the split frozen on an order, older
+  orders without it, brand-first names, and importing old and new template labels.
 
 See `NOTES.md` for decisions taken, gaps in the specification, and what was deliberately
 left out of phase 1.

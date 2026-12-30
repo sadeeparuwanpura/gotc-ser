@@ -277,7 +277,7 @@ describe('CR-GOTC-02 R2 — completing production and the thread stock', () => {
       .send({ lines: [{ threadId: line.threadId, colour: line.colour, cones: line.cones + 1 }] })
       .expect(422);
     expect(body<ErrorBody>(tooMany).error.message).toBe(
-      `80 Stockline WHITE: cones left cannot be more than the ${line.cones} ordered.`
+      `Stockline 80 WHITE: cones left cannot be more than the ${line.cones} ordered.`
     );
 
     const stranger = await projectManager
@@ -392,7 +392,7 @@ describe('CR-GOTC-02 R2 — completing production and the thread stock', () => {
       .send({ threadId: needle.threadId, colour: 'NAVY', usedCones: needle.cones + 1 })
       .expect(422);
     expect(body<ErrorBody>(tooMany).error.message).toBe(
-      `80 Stockline NAVY: cones used cannot be more than the ${needle.cones} ordered.`
+      `Stockline 80 NAVY: cones used cannot be more than the ${needle.cones} ordered.`
     );
 
     // Counted as used: the left-over follows. One line counted is not production complete.
@@ -512,6 +512,8 @@ describe('CR-GOTC-02 R3 — PLM import', () => {
     expect(id('SEAM SOFT 160')).toBe('seamsoft');
     expect(id('COATS "GRAL" TEX40')).toBe('gral');
     expect(id('BOTTOM LOOPERS:COATS SEAMSOFT; TEX 30')).toBe('seamsoft');
+    expect(id('Gramax 160 · Spun · 5000 m')).toBe('gramax');
+    // A label saved before CR-GOTC-06, ticket first, still finds its thread.
     expect(id('160 Gramax · Spun · 5000 m')).toBe('gramax');
     // Two Astras and no ticket to choose between them.
     expect(id('COATS ASTRA TEX 27')).toBeNull();
@@ -719,7 +721,7 @@ describe('CR-GOTC-02 R3 — PLM import', () => {
     // Unassigned keeps the PLM's own words; assigned writes the exact GOTC label.
     const column = (key: PlmColumnKey): number => PLM_COLUMNS.findIndex((entry) => entry.key === key) + 1;
     expect(text(3, column('needleThread'))).toBe('GRAMEX HL');
-    expect(text(3, column('bobbinThread'))).toBe('160 Seamsoft · Textured polyester · 5000 m');
+    expect(text(3, column('bobbinThread'))).toBe('Seamsoft 160 · Textured polyester · 5000 m');
     expect(text(3, column('seamLengthCm'))).toBe('42');
     expect(text(3, column('colourCode'))).toBe('WHITE');
 

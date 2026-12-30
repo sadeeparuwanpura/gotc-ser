@@ -1,6 +1,7 @@
 import { Types, type FilterQuery } from 'mongoose';
 import { TexCountModel, type TexCountAttrs, type TexCountDocument } from '../models/tex-count.model';
 import { ThreadModel } from '../models/thread.model';
+import { threadName } from '../domain/threadCalculation';
 import type { TexCountDTO, TexCountListResponse } from '../dto/api-types';
 import type { ListQuery } from '../schemas/common.schema';
 import type { CreateTexCountBody, UpdateTexCountBody } from '../schemas/tex-count.schema';
@@ -17,14 +18,14 @@ import { escapeRegex } from '../utils/regex';
 async function usedOnByTexCount(): Promise<Map<string, string[]>> {
   const threads = await ThreadModel.find({ texCount: { $ne: null } })
     .select('brand ticket texCount')
-    .sort({ ticket: 1, brand: 1 });
+    .sort({ brand: 1, ticket: 1 });
 
   const used = new Map<string, string[]>();
   for (const thread of threads) {
     if (!thread.texCount) continue;
     const key = thread.texCount.toString();
     const list = used.get(key) ?? [];
-    list.push(`${thread.ticket} ${thread.brand}`);
+    list.push(threadName(thread));
     used.set(key, list);
   }
   return used;

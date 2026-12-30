@@ -4,12 +4,11 @@ import { ConeOrderModel } from '../models/cone-order.model';
 import { FabricModel } from '../models/fabric.model';
 import { GarmentModel, type GarmentAttrs, type GarmentDocument } from '../models/garment.model';
 import { OperationModel } from '../models/operation.model';
-import { buildCalculation } from '../domain/threadCalculation';
 import type { GarmentDTO, GarmentListResponse, NextStyleNumberResponse } from '../dto/api-types';
 import { HttpError } from '../utils/http-error';
 import { sessionOption, withTransaction } from '../utils/transaction';
 import { escapeRegex } from '../utils/regex';
-import { loadMasterData, toDomainOperation } from './calculation.service';
+import { calculateGarments } from './calculation.service';
 import type { AuthContext } from '../types/express';
 import type {
   CreateGarmentBody,
@@ -111,16 +110,15 @@ export async function toGarmentDTO(garment: GarmentDocument): Promise<GarmentDTO
   };
 }
 
+/** Style number, garment or buyer — how every list of styles is searched. */
+export function garmentSearchFilter(q: string | undefined): FilterQuery<GarmentAttrs> {
+  if (!q) return {};
+  const pattern = new RegExp(escapeRegex(q), 'i');
+  return { $or: [{ styleNumber: pattern }, { name: pattern }, { buyer: pattern }] };
+}
+
 export async function listGarments(query: GarmentListQuery): Promise<GarmentListResponse> {
-  const filter: FilterQuery<GarmentAttrs> = query.q
-    ? {
-        $or: [
-          { styleNumber: new RegExp(escapeRegex(query.q), 'i') },
-          { name: new RegExp(escapeRegex(query.q), 'i') },
-          { buyer: new RegExp(escapeRegex(query.q), 'i') }
-        ]
-      }
-    : {};
+  const filter = garmentSearchFilter(query.q);
 
   const [garments, total, matchingIds] = await Promise.all([
     GarmentModel.find(filter)
@@ -139,39 +137,21 @@ export async function listGarments(query: GarmentListQuery): Promise<GarmentList
   });
 
   // Only the page's garments are costed, so the work does not grow with the library.
-  const [operations, master, orderCounts] = await Promise.all([
-    OperationModel.find({ garment: { $in: pageIds } }).sort({ sequence: 1 }),
-    loadMasterData(),
+  const [figures, orderCounts] = await Promise.all([
+    calculateGarments(garments),
     ConeOrderModel.aggregate<{ _id: Types.ObjectId; count: number }>([
       { $match: { garment: { $in: pageIds } } },
       { $group: { _id: '$garment', count: { $sum: 1 } } }
     ])
   ]);
 
-  const operationsByGarment = new Map<string, ReturnType<typeof toDomainOperation>[]>();
-  for (const operation of operations) {
-    const key = operation.garment.toString();
-    const list = operationsByGarment.get(key) ?? [];
-    list.push(toDomainOperation(operation));
-    operationsByGarment.set(key, list);
-  }
-
   const ordersByGarment = new Map(orderCounts.map((entry) => [entry._id.toString(), entry.count]));
 
   const items = garments.map((garment) => {
     const id = garment._id.toHexString();
-    const garmentOperations = operationsByGarment.get(id) ?? [];
     // CR-GOTC-04 R2 (21 Dec) — the production thread requirement, the same figure the garment
     // screen shows as "Cones to order", so the library and the screen agree.
-    const calculation = buildCalculation({
-      operations: garmentOperations,
-      machineTypes: master.machineTypes,
-      threads: master.threads,
-      quantity: garment.orderQuantity,
-      wastagePercent: garment.wastagePercent,
-      roundingMode: 'PER_THREAD',
-      setupMode: 'PRODUCTION_LINE'
-    });
+    const calculation = figures.get(id)?.calculation;
 
     return {
       id,
@@ -183,9 +163,9 @@ export async function listGarments(query: GarmentListQuery): Promise<GarmentList
       orderQuantity: garment.orderQuantity,
       status: garment.status,
       approvedByName: garment.approvedByName,
-      operationCount: calculation.operationCount,
-      machineTypesUsed: calculation.machineTypesUsed,
-      totalCones: calculation.threadCount > 0 ? calculation.totalCones : null,
+      operationCount: calculation?.operationCount ?? 0,
+      machineTypesUsed: calculation?.machineTypesUsed ?? [],
+      totalCones: calculation && calculation.threadCount > 0 ? calculation.totalCones : null,
       orderCount: ordersByGarment.get(id) ?? 0
     };
   });

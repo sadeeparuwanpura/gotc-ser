@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { BODY_PART_MAX, BODY_PART_MESSAGE } from '../constants/domain';
 import { objectIdSchema } from './common.schema';
 
 const seamLengthSchema = z.coerce
@@ -23,6 +24,9 @@ const machinesSchema = z.coerce
   .min(1, MACHINES_MESSAGE)
   .max(50, MACHINES_MESSAGE);
 
+/** CR-GOTC-06 — the operation's body part. UPPERCASE, as the PLM writes its headings. `''` clears it. */
+const sectionSchema = z.string().trim().toUpperCase().max(BODY_PART_MAX, BODY_PART_MESSAGE);
+
 export const createOperationBodySchema = z.object({
   name: z.string().trim().optional(),
   machineTypeId: objectIdSchema.nullable().optional(),
@@ -37,7 +41,8 @@ export const updateOperationBodySchema = z
     seamLengthCm: seamLengthSchema.optional(),
     colourCode: colourSchema.optional(),
     machines: machinesSchema.optional(),
-    notes: z.string().trim().optional()
+    notes: z.string().trim().optional(),
+    section: sectionSchema.optional()
   })
   .refine((body) => Object.keys(body).length > 0, { message: 'Nothing to update.' });
 
